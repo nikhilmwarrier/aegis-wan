@@ -1,10 +1,10 @@
 openapi: 3.0.1
 info:
-  title: Aegis-WAN Simulator API
-  description: API surface for simulating Cisco SD-WAN observability and control plane operations based on vManage specifications.
+  title: Aegis-WAN Simulation API
+  description: Combined API spec for Cisco vManage SD-WAN simulation and internal Aegis state control.
   version: 1.0.0
 servers:
-  - url: /dataservice
+  - url: /
 
 components:
   schemas:
@@ -17,7 +17,7 @@ components:
             type: object
             additionalProperties: true
 
-    AppRoutePolicyDefinitionResponse:
+    PolicyDefinitionResponse:
       type: object
       properties:
         policyDefinition:
@@ -31,7 +31,20 @@ components:
               type: array
               items:
                 type: object
-          additionalProperties: true
+                properties:
+                  sequenceType:
+                    type: string
+                  sequenceId:
+                    type: integer
+                  match:
+                    type: object
+                  action:
+                    type: object
+                    properties:
+                      preferredColor:
+                        type: string
+                      strict:
+                        type: boolean
 
     PolicyUpdateResponse:
       type: object
@@ -41,127 +54,175 @@ components:
           items:
             type: string
 
-    AsyncActionResponse:
+    ActivationResponse:
       type: object
       properties:
         id:
           type: string
-          description: The taskId of the asynchronous operation
+
+    SimHealthRequest:
+      type: object
+      required:
+        - health
+      properties:
+        health:
+          type: integer
+          description: Link health percentage (0-100)
+          minimum: 0
+          maximum: 100
+
+    SimHealthResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        current_state:
+          type: object
+          properties:
+            color:
+              type: string
+            interface:
+              type: string
+            mtu:
+              type: integer
+            base_latency:
+              type: integer
+            health:
+              type: integer
+
+    SimStateResponse:
+      type: object
+      properties:
+        active_preferred_color:
+          type: string
+        links:
+          type: object
+          additionalProperties:
+            type: object
+
+    SimOverviewResponse:
+      type: object
+      properties:
+        system_status:
+          type: string
+        active_routing:
+          type: object
+          properties:
+            preferred_color:
+              type: string
+            link_name:
+              type: string
+        link_diagnostics:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              health_percentage:
+                type: string
+              status:
+                type: string
+              sdwan_color:
+                type: string
+              real_time_snapshot:
+                type: object
+                properties:
+                  latency_ms:
+                    type: integer
+                  packet_loss_percent:
+                    type: number
+                  video_qoe_score:
+                    type: string
 
 paths:
-  /device:
+  # ==========================================
+  # CISCO vMANAGE MOCK ENDPOINTS
+  # ==========================================
+  /dataservice/device:
     get:
       summary: Get device inventory
       responses:
         "200":
-          description: Successful response containing a list of devices
+          description: OK
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/GenericDataArrayResponse"
 
-  /device/tloc:
+  /dataservice/device/tloc:
     get:
       summary: Get TLOC status list
-      parameters:
-        - name: deviceId
-          in: query
-          required: true
-          schema:
-            type: string
       responses:
         "200":
-          description: Successful response containing TLOC status data
+          description: OK
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/GenericDataArrayResponse"
 
-  /device/interface:
+  /dataservice/device/interface:
     get:
       summary: Get real-time interface statistics
-      parameters:
-        - name: deviceId
-          in: query
-          required: true
-          schema:
-            type: string
       responses:
         "200":
-          description: Successful response containing hardware status and MTU values
+          description: OK
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/GenericDataArrayResponse"
 
-  /statistics/approute:
+  /dataservice/statistics/approute:
     post:
       summary: Get aggregated App-Route data
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
       responses:
         "200":
-          description: Successful response containing BFD metrics
+          description: OK
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/GenericDataArrayResponse"
 
-  /statistics/interface/aggregation:
+  /dataservice/statistics/interface/aggregation:
     post:
       summary: Get aggregated interface statistics
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
       responses:
         "200":
-          description: Successful response containing historical drop and throughput metrics
+          description: OK
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/GenericDataArrayResponse"
 
-  /statistics/qos/aggregation:
+  /dataservice/statistics/qos/aggregation:
     post:
       summary: Get aggregated QoS statistics
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
       responses:
         "200":
-          description: Successful response containing queue-specific congestion data
+          description: OK
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/GenericDataArrayResponse"
 
-  /template/policy/definition/approute/{id}:
+  /dataservice/template/policy/definition/approute/{policy_id}:
     get:
       summary: Get App-Route policy definition
       parameters:
-        - name: id
+        - name: policy_id
           in: path
           required: true
           schema:
             type: string
       responses:
         "200":
-          description: Successful response containing the current AAR policy definition
+          description: OK
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AppRoutePolicyDefinitionResponse"
+                $ref: "#/components/schemas/PolicyDefinitionResponse"
     put:
       summary: Update App-Route policy definition
       parameters:
-        - name: id
+        - name: policy_id
           in: path
           required: true
           schema:
@@ -170,56 +231,106 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/AppRoutePolicyDefinitionResponse"
+              $ref: "#/components/schemas/PolicyDefinitionResponse"
       responses:
         "200":
-          description: Successful update response indicating affected templates
+          description: OK
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PolicyUpdateResponse"
 
-  /template/policy/vsmart/activate/{policyId}:
+  /dataservice/template/policy/vsmart/activate/{policy_id}:
     post:
       summary: Activate Centralized Policy on vSmart
       parameters:
-        - name: policyId
+        - name: policy_id
           in: path
           required: true
           schema:
             type: string
       responses:
         "200":
-          description: Returns an async taskId for the configuration push
+          description: Task ID
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AsyncActionResponse"
+                $ref: "#/components/schemas/ActivationResponse"
 
-  /device/action/status/{taskId}:
+  /dataservice/device/action/status/{task_id}:
     get:
-      summary: Monitor status of asynchronous task
+      summary: Monitor status of async task
       parameters:
-        - name: taskId
+        - name: task_id
           in: path
           required: true
           schema:
             type: string
       responses:
         "200":
-          description: Successful response containing task completion status
+          description: OK
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/GenericDataArrayResponse"
 
-  /auditlog:
+  /dataservice/auditlog:
     get:
       summary: Retrieve administrative audit logs
       responses:
         "200":
-          description: Successful response containing audit log entries
+          description: OK
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/GenericDataArrayResponse"
+
+  # ==========================================
+  # AEGIS-WAN CONTROL & INJECTION ENDPOINTS
+  # ==========================================
+  /sim/control/health/{link_type}:
+    post:
+      summary: Degrade or improve a specific link's health
+      parameters:
+        - name: link_type
+          in: path
+          required: true
+          description: Valid values are '5G', 'Satellite', or 'Ethernet'
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimHealthRequest"
+      responses:
+        "200":
+          description: Health successfully updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimHealthResponse"
+        "400":
+          description: Invalid link type or missing payload
+
+  /sim/control/state:
+    get:
+      summary: Get raw internal simulation state
+      responses:
+        "200":
+          description: Internal JSON dictionary of active parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimStateResponse"
+
+  /sim/overview:
+    get:
+      summary: Get human-friendly diagnostics dashboard data
+      responses:
+        "200":
+          description: Real-time calculated diagnostics view
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimOverviewResponse"
