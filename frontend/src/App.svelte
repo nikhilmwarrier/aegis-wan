@@ -3,31 +3,39 @@
     import { sampleVessels } from "./lib/data";
     import Globe from "./lib/components/Globe.svelte";
     import Logo from "./assets/logo.svg";
+    import type { VesselData } from "./lib/helpers/globe";
 
     let vessels = structuredClone(sampleVessels);
     let intervalId: ReturnType<typeof setInterval>;
 
-    // Helper to find the closest segment on the path to move along
-    function nudgePosition(vessel: any) {
-        // This is a rough mock: it just moves the lat/lon slightly towards the end of the route
-        // In a real app, your server provides exact live GPS coordinates.
-        const endPoint = vessel.path[vessel.path.length - 1];
+    // start only after we get real data
+    let started = false;
 
-        const latDiff = endPoint[0] - vessel.pos[0];
-        const lonDiff = endPoint[1] - vessel.pos[1];
+    async function updateGlobe() {
+        try {
+            const response = await fetch("http://127.0.0.1:8000/vessels");
+            const data = (await response.json()) as VesselData[];
+            data.map(console.log);
 
-        // Move 0.5% closer to the destination every tick
-        vessel.pos[0] += latDiff * 0.005;
-        vessel.pos[1] += lonDiff * 0.005;
+            vessels = vessels.map((vessel) => {
+                const currentVesselData = data.find(
+                    (v) => v.name === vessel.name,
+                );
+                if (!currentVesselData) return vessel;
+                return {
+                    name: vessel.name,
+                    path: vessel.path,
+                    pos: currentVesselData.pos,
+                };
+            });
 
-        return vessel;
+            if (!started) started = true;
+        } catch (err) {
+            console.error(err);
+        }
     }
-
     onMount(() => {
-        // Simulate a server update every 2 seconds
-        intervalId = setInterval(() => {
-            vessels = vessels.map(nudgePosition);
-        }, 2000);
+        intervalId = setInterval(updateGlobe, 2000);
     });
 
     onDestroy(() => {
@@ -45,7 +53,7 @@
     class="max-w-7xl mx-auto flex items-center justify-center gap-6 p-4 w-full"
 >
     <div class="margin-auto w-fit flex-1">
-        <Globe {vessels} />
+        <Globe vessels={started ? vessels : []} />
     </div>
     <div class="h-full flex-1 prose rounded-2xl border p-4 bg-[#181b1f]">
         <h2 class="text-primary">Current Statistics</h2>
