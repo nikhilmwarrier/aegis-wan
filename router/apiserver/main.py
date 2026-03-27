@@ -12,21 +12,25 @@ app = Flask(__name__)
 # ==========================================
 
 VESSEL_DB = {}
+POLICY_LIST = []
 
-def load_vessels():
-    """Loads the initial fleet state from the local JSON file."""
-    global VESSEL_DB
+def load_data():
+    """Loads the initial fleet state and policies from the local JSON file."""
+    global VESSEL_DB, POLICY_LIST
     file_path = 'vessels.json'
     if os.path.exists(file_path):
         with open(file_path, 'r') as f:
-            VESSEL_DB = json.load(f)
-        print(f"Loaded {len(VESSEL_DB)} vessels into the simulation.")
+            data = json.load(f)
+            VESSEL_DB = data.get("vessels", {})
+            POLICY_LIST = data.get("policies", [])
+        print(f"Loaded {len(VESSEL_DB)} vessels and {len(POLICY_LIST)} policies into the simulation.")
     else:
         print(f"ERROR: {file_path} not found. Please create it.")
         VESSEL_DB = {}
+        POLICY_LIST = []
 
 # Load on startup
-load_vessels()
+load_data()
 
 # Global Control Plane DB
 POLICY_DB = {} 
@@ -42,19 +46,15 @@ def get_live_metrics(transport):
     health = transport["health_percentage"]
     bases = transport["baselines"]
     
-    # Calculate degradation modifier (0.0 = perfect, 1.0 = dead)
     deg = (100 - health) / 100.0
     
-    # Small jitter +/- 2% of baseline to mimic real network sampling, plus massive spikes if degraded
     lat = int(bases["base_latency_ms"] + (bases["base_latency_ms"] * 5 * deg) + random.randint(-2, 2))
     jit = int(bases["base_jitter_ms"] + (deg * 100) + random.randint(-1, 1))
     loss = round(min(100.0, bases["base_loss_percent"] + (deg * 40.0) + (random.random() if deg > 0 else 0)), 1)
     
-    # Throughput throttles directly with health, slightly jittered
     rx = int(bases["max_rx_kbps"] * (health / 100.0) * random.uniform(0.95, 1.0))
     tx = int(bases["max_tx_kbps"] * (health / 100.0) * random.uniform(0.95, 1.0))
     
-    # STATE MUTATION: Drops accumulate permanently based on degradation
     new_drops = int(deg * random.randint(50, 200))
     transport["accumulated_stats"]["total_tx_drops"] += new_drops
     transport["accumulated_stats"]["total_rx_drops"] += int(new_drops * 0.3)
@@ -69,7 +69,6 @@ def get_live_metrics(transport):
 
 @app.route('/dataservice/device', methods=['GET'])
 def get_device():
-    # Dynamically return the identity block of all vessels
     data = [v["identity"] for v in VESSEL_DB.values()]
     return jsonify({"data": data})
 
@@ -148,30 +147,23 @@ def post_qos_aggregation():
     data = []
     for sys_ip, vessel in VESSEL_DB.items():
         for link_name, t in vessel["transports"].items():
-            # Call live metrics to ensure global drop counters mutate properly
             _, _, _, _, _, _, _ = get_live_metrics(t)
             
             health = t["health_percentage"]
             deg_factor = (100 - health) / 100.0
             
-            # REAL-WORLD QoS BEHAVIOR:
-            # 1. Base Noise: Even a 100% healthy link has tiny microburst drops (0-3 kbps)
             base_noise_q0 = random.randint(0, 1)
             base_noise_q3 = random.randint(1, 5)
             
             q0_drops = base_noise_q0
             q3_drops = base_noise_q3
             
-            # 2. QoS Prioritization:
-            # If health degrades, Queue3 (Bulk) is immediately sacrificed.
             if health < 100:
                 q3_drops += int(deg_factor * 800) + random.randint(10, 50)
                 
-            # Queue0 (Voice/Telemetry) is strictly protected. It ONLY drops if health crashes below 40%.
             if health < 40:
                 q0_drops += int(deg_factor * 150) + random.randint(5, 20)
 
-            # Apply slight +/- 10% jitter to transmitted packets to simulate living traffic flows
             q0_tx = int((5000 if health > 20 else 500) * random.uniform(0.9, 1.1))
             q3_tx = int((15000 if health > 20 else 2000) * random.uniform(0.9, 1.1))
 
@@ -181,7 +173,6 @@ def post_qos_aggregation():
                 "queue_name": "Queue0",
                 "drop_in_kbps": q0_drops,
                 "tx_pkts": q0_tx,
-                # Voice queues generally don't buffer much; they drop rather than delay
                 "queued_pkts": int(deg_factor * 10) + random.randint(0, 2)
             })
             
@@ -191,16 +182,22 @@ def post_qos_aggregation():
                 "queue_name": "Queue3",
                 "drop_in_kbps": q3_drops,
                 "tx_pkts": q3_tx,
-                # Bulk queues have huge buffers, so queuing spikes heavily during congestion
                 "queued_pkts": int(deg_factor * 1200) + random.randint(20, 100)
             })
             
     return jsonify({"data": data})
 
+# ----------------------------------------------------
+# NEW ENDPOINT: Get list of vSmart (Centralized) Policies
+# ----------------------------------------------------
+@app.route('/dataservice/template/policy/vsmart', methods=['GET'])
+def get_vsmart_policies():
+    """Returns all available policies and their activation status."""
+    return jsonify({"data": POLICY_LIST})
+
 @app.route('/dataservice/template/policy/definition/approute/<policy_id>', methods=['GET', 'PUT'])
 def policy_definition(policy_id):
     if policy_id not in POLICY_DB:
-        # Provide a default mock policy if it doesn't exist
         POLICY_DB[policy_id] = {
             "name": policy_id,
             "sequences": [{
@@ -221,16 +218,22 @@ def policy_definition(policy_id):
 
 @app.route('/dataservice/template/policy/vsmart/activate/<policy_id>', methods=['POST'])
 def activate_policy(policy_id):
-    # Simulated execution: Move traffic to the new preferred color across the fleet
-    new_color = "mpls" # Default assumption
-    if policy_id in POLICY_DB:
-        try:
-            new_color = POLICY_DB[policy_id]["sequences"][0]["action"]["preferredColor"]
-        except (KeyError, IndexError):
-            pass
+    # Find the policy being activated
+    target_policy = next((p for p in POLICY_LIST if p["policyId"] == policy_id), None)
+    
+    if not target_policy:
+        return jsonify({"error": {"message": "Policy not found"}}), 404
+        
+    new_color = target_policy.get("preferredColor", "mpls")
+    
+    # 1. Update global policy states (Set target to true, all others to false)
+    for p in POLICY_LIST:
+        p["isPolicyActivated"] = (p["policyId"] == policy_id)
             
+    # 2. Push the new policy/color down to all vessel control planes
     for vessel in VESSEL_DB.values():
         vessel["control_plane"]["preferred_color"] = new_color
+        vessel["control_plane"]["active_policy_name"] = target_policy["policyName"]
         
     task_id = f"push_action_{uuid.uuid4().hex[:8]}"
     TASKS[task_id] = "Success"
@@ -239,7 +242,7 @@ def activate_policy(policy_id):
         "entry_time": int(time.time() * 1000),
         "user": "aegis-agent",
         "action": "Activate Centralized Policy",
-        "details": f"Policy applied. Preferred color switched to {new_color}",
+        "details": f"Policy {policy_id} applied. Preferred color switched to {new_color}",
         "status": "Success"
     })
     
@@ -266,7 +269,6 @@ def get_audit_log():
 
 @app.route('/sim/control/health/<system_ip>/<link_type>', methods=['POST'])
 def set_link_health(system_ip, link_type):
-    """Manipulate a specific vessel's link health to simulate jamming."""
     if system_ip not in VESSEL_DB:
         return jsonify({"error": "Vessel not found"}), 404
         
@@ -282,11 +284,11 @@ def set_link_health(system_ip, link_type):
 
 @app.route('/sim/overview', methods=['GET'])
 def get_sim_overview():
-    """Human-friendly dashboard pulling live data from the digital twins."""
     dashboard = {}
     for sys_ip, vessel in VESSEL_DB.items():
         dashboard[vessel["identity"]["host_name"]] = {
             "active_color": vessel["control_plane"]["preferred_color"],
+            "active_policy": vessel["control_plane"]["active_policy_name"],
             "links": {}
         }
         for link_name, t in vessel["transports"].items():

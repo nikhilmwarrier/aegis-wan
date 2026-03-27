@@ -17,6 +17,27 @@ components:
             type: object
             additionalProperties: true
 
+    PolicyListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              policyId:
+                type: string
+              policyName:
+                type: string
+              policyDescription:
+                type: string
+              policyType:
+                type: string
+              isPolicyActivated:
+                type: boolean
+              preferredColor:
+                type: string
+
     PolicyDefinitionResponse:
       type: object
       properties:
@@ -216,6 +237,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericDataArrayResponse'
+
+  /dataservice/template/policy/vsmart:
+    get:
+      summary: Get list of centralized vSmart policies
+      description: Returns all available policies and their activation status.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyListResponse'
 
   /dataservice/template/policy/definition/approute/{policy_id}:
     get:
