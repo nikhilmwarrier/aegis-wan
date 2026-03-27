@@ -1,5 +1,24 @@
 ## **BFD (Bidirectional Forwarding Detection)**
 
+## Endpoints under investigation
+
+Target: Figure out physical link type (Cellular or Satellite)
+
+1. `http://10.10.20.90/dataservice/device/interface?deviceId=10.10.1.13`
+    - `.data[i].ifname`:
+        1. If it's `GigabitEthernet.*`, it's satellite or ethernet. Disambiguate using heuristics from latency and jitter (higher => satellite)
+        2. `Cellular.*`, it's satellite or ethernet. Disambiguate using heuristics from latency and jitter (higher => satellite)
+    - `.data[i].if_admin_status` determines if it' s up or down.
+
+
+
+
+
+
+---
+
+## TBD
+
 - Measures latency, loss, and jitter
 
 | **Action**         | **API Endpoint (GET)**                               | **Why you need it**                                                                       |
@@ -26,6 +45,8 @@ To get the **QoS Queue** stats (to see if your satellite link is dropping packet
 - **Endpoint:** `GET /dataservice/device/qos/statistics?deviceId={system_ip}`
     
     - **What it tells you:** This shows `dropped_packets` and `transmitted_packets` per forwarding class (Voice, Video, Best Effort).
+
+
 
 ## More
 - Router health endpoint:
