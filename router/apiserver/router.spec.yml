@@ -1,0 +1,129 @@
+openapi: 3.0.1
+info:
+  title: Aegis-WAN Simulator API
+  description: API surface for simulating Cisco SD-WAN observability and control plane operations.
+  version: 1.0.0
+servers:
+  - url: /dataservice
+paths:
+  /device:
+    get:
+      summary: Get device inventory
+      responses:
+        "200":
+          description: OK
+  /device/tloc:
+    get:
+      summary: Get TLOC status list
+      parameters:
+        - name: deviceId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+  /device/interface:
+    get:
+      summary: Get real-time interface statistics
+      parameters:
+        - name: deviceId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+  /statistics/approute:
+    post:
+      summary: Get aggregated App-Route data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: OK
+  /statistics/interface/aggregation:
+    post:
+      summary: Get aggregated interface statistics
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: OK
+  /statistics/qos/aggregation:
+    post:
+      summary: Get aggregated QoS statistics
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: OK
+  /template/policy/definition/approute/{id}:
+    get:
+      summary: Get App-Route policy definition
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+    put:
+      summary: Update App-Route policy definition
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: OK
+  /template/policy/vsmart/activate/{policyId}:
+    post:
+      summary: Activate Centralized Policy on vSmart
+      parameters:
+        - name: policyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Returns an async taskId
+  /device/action/status/{taskId}:
+    get:
+      summary: Monitor status of asynchronous task
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+  /auditlog:
+    get:
+      summary: Retrieve administrative audit logs
+      responses:
+        "200":
+          description: OK
