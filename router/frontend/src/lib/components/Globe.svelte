@@ -1,141 +1,197 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
-	import cobe from 'cobe';
+    import { onMount, onDestroy } from "svelte";
+    import createGlobe from "cobe";
+    import { smoothRoute } from "../helpers/globe";
 
-	let canvas: HTMLCanvasElement;
-	let animationFrame: number | undefined;
+    let canvas: HTMLCanvasElement;
+    let globe: any;
+    let animationId: number;
 
-	const vessels = [
-		{
-			name: 'Atlantic Pioneer',
-			pos: [51.8850, 4.2867] as [number, number],
-			path: generateGreatCircle([51.8850, 4.2867], [40.6677, -74.0407], 40)
-		},
-		{
-			name: 'Pacific Voyager',
-			pos: [31.35, 121.5] as [number, number],
-			path: generateGreatCircle([31.35, 121.5], [33.7292, -118.2620], 50)
-		},
-		{
-			name: 'Suez Giant',
-			pos: [1.2640, 103.8400] as [number, number],
-			path: generateGreatCircle([1.2640, 103.8400], [51.8850, 4.2867], 60)
-		},
-		{
-			name: 'Ocean Star',
-			pos: [33.7292, -118.2620] as [number, number],
-			path: generateGreatCircle([33.7292, -118.2620], [31.35, 121.5], 50)
-		}
-	];
+    interface Vessel {
+        name: string;
+        route: [number, number][]; // Changed from 'from/to' to an array of waypoints
+    }
 
-	function generateGreatCircle(start: [number, number], end: [number, number], points: number): [number, number][] {
-		const path: [number, number][] = [];
-		const lat1 = start[0] * Math.PI / 180;
-		const lon1 = start[1] * Math.PI / 180;
-		const lat2 = end[0] * Math.PI / 180;
-		const lon2 = end[1] * Math.PI / 180;
+    // You will need real maritime routing data to make these accurate.
+    // These are simplified waypoints routing around landmasses.
+    const vessels: Vessel[] = [
+        {
+            name: "Atlantic Pioneer",
+            route: [
+                [51.885, 4.2867], // Rotterdam
+                [49.5, -5.5], // English Channel exit
+                [40.0, -40.0], // Mid-Atlantic
+                [40.6677, -74.0407], // New York
+            ],
+        },
+        {
+            name: "Pacific Voyager",
+            route: [
+                [31.35, 121.5], // Shanghai
+                [30.0, 130.0], // East China Sea
+                [45.0, 160.0], // North Pacific curve
+                [33.7292, -118.262], // Los Angeles
+            ],
+        },
+    ];
 
-		const d = 2 * Math.asin(Math.sqrt(Math.pow(Math.sin((lat2 - lat1) / 2), 2) +
-			Math.cos(lat1) * Math.cos(lat2) * Math.pow(Math.sin((lon2 - lon1) / 2), 2)));
+    const smoothedVessels = vessels.map((v) => ({
+        ...v,
+        route: smoothRoute(v.route, 4),
+    }));
 
-		for (let i = 0; i <= points; i++) {
-			const f = i / points;
-			const A = Math.sin((1 - f) * d) / Math.sin(d);
-			const B = Math.sin(f * d) / Math.sin(d);
+    let phi = 0;
+    let baseRotation = 0;
+    let targetRotation = 0;
+    let velocity = 0;
+    let isDragging = false;
+    let lastPointerX: number | null = null;
+    let globalProgress = 0; // Single progress tracker for simplicity
 
-			const x = A * Math.cos(lat1) * Math.cos(lon1) + B * Math.cos(lat2) * Math.cos(lon2);
-			const y = A * Math.cos(lat1) * Math.sin(lon1) + B * Math.cos(lat2) * Math.sin(lon2);
-			const z = A * Math.sin(lat1) + B * Math.sin(lat2);
+    // Replaces the complex trig with simple linear interpolation between waypoints
+    function getPositionOnRoute(
+        route: [number, number][],
+        progress: number,
+    ): [number, number] {
+        if (progress >= 1) return route[route.length - 1];
+        if (progress <= 0) return route[0];
 
-			const lat = Math.atan2(z, Math.sqrt(x * x + y * y)) * 180 / Math.PI;
-			const lon = Math.atan2(y, x) * 180 / Math.PI;
+        const totalSegments = route.length - 1;
+        const exactSegment = progress * totalSegments;
+        const segmentIndex = Math.floor(exactSegment);
+        const segmentProgress = exactSegment - segmentIndex;
 
-			path.push([lat, lon]);
-		}
+        const start = route[segmentIndex];
+        const end = route[segmentIndex + 1];
 
-		return path;
-	}
+        // Simple linear interpolation
+        const lat = start[0] + (end[0] - start[0]) * segmentProgress;
+        let lonDiff = end[1] - start[1];
 
-	onMount(() => {
-		let currentVesselIndex = 0;
-		let t = 0;
-		const speed = 0.002;
+        // Handle crossing the antimeridian (date line)
+        if (lonDiff > 180) lonDiff -= 360;
+        if (lonDiff < -180) lonDiff += 360;
 
-		const kamal = Math.min(window.innerWidth, window.innerHeight) * 0.6;
+        const lon = start[1] + lonDiff * segmentProgress;
+        return [lat, lon];
+    }
 
-		/* eslint-disable @typescript-eslint/no-explicit-any */
-		(cobe as any)(canvas, {
-			devicePixelRatio: 2,
-			width: kamal * 2,
-			height: kamal * 2,
-			phi: 0,
-			theta: 0.3,
-			dark: 1,
-			markers: [] as any[],
-			onRender: (state: any) => {
-				state.phi += speed * 0.5;
+    function getMarkers() {
+        return smoothedVessels.map((vessel) => ({
+            location: getPositionOnRoute(vessel.route, globalProgress),
+            size: 0.04,
+            color: [0.94, 0.27, 0.27] as [number, number, number],
+        }));
+    }
 
-				const markers: any[] = [];
+    function getGroundedArcs() {
+        const arcs = [];
+        for (const vessel of smoothedVessels) {
+            for (let i = 0; i < vessel.route.length - 1; i++) {
+                arcs.push({
+                    from: vessel.route[i],
+                    to: vessel.route[i + 1],
+                });
+            }
+        }
+        return arcs;
+    }
 
-				vessels.forEach((vessel, idx) => {
-					const pathPoints = vessel.path;
-					const pathIndex = (currentVesselIndex + idx * 0.25) % 1;
-					const pointIndex = pathIndex * (pathPoints.length - 1);
-					const i = Math.floor(pointIndex);
-					const f = pointIndex - i;
+    function onPointerDown(e: PointerEvent) {
+        isDragging = true;
+        lastPointerX = e.clientX;
+        velocity = 0;
+    }
 
-					const lat = pathPoints[i][0] * (1 - f) + pathPoints[Math.min(i + 1, pathPoints.length - 1)][0] * f;
-					const lon = pathPoints[i][1] * (1 - f) + pathPoints[Math.min(i + 1, pathPoints.length - 1)][1] * f;
+    function onPointerMove(e: PointerEvent) {
+        if (!isDragging || lastPointerX === null) return;
+        const delta = e.clientX - lastPointerX;
+        velocity = delta / 200;
+        targetRotation += velocity;
+        lastPointerX = e.clientX;
+    }
 
-					const phi = (lon + 180) * Math.PI / 180;
-					const theta = (90 - lat) * Math.PI / 180;
+    function onPointerUp() {
+        isDragging = false;
+        lastPointerX = null;
+    }
 
-					const r = 1;
-					const x = r * Math.sin(theta) * Math.cos(phi);
-					const y = r * Math.sin(theta) * Math.sin(phi);
-					const z = r * Math.cos(theta);
+    onMount(() => {
+        globe = createGlobe(canvas, {
+            devicePixelRatio: 2,
+            width: 1200,
+            height: 1200,
+            phi: 0,
+            theta: 0.2,
+            dark: 1,
+            diffuse: 1.2,
+            mapSamples: 16000,
+            mapBrightness: 6,
+            baseColor: [0.1, 0.1, 0.15],
+            markerColor: [0.94, 0.27, 0.27],
+            glowColor: [0.3, 0.3, 0.5],
+            markers: getMarkers(),
+            arcs: getGroundedArcs(), // Use the generated arc segments
+            arcColor: [0.2, 0.4, 0.8],
+            arcWidth: 1.5,
+            arcHeight: 0.005, // NEAR ZERO: Grounds the path to the earth's surface
+            markerElevation: 0.02,
+        });
 
-					markers.push({
-						loc: [x, y, z],
-						size: 0.05,
-						color: '#ef4444'
-					});
-				});
+        function animate() {
+            if (!isDragging) {
+                baseRotation += 0.002;
+                velocity *= 0.95;
+                targetRotation += velocity;
+            }
 
-				state.markers = markers;
-				currentVesselIndex = (currentVesselIndex + speed * 0.1) % 1;
-			},
-			marker: {
-				meridian: (lon: number) => `hsl(${180 + lon * 2}, 50%, 50%)`,
-				angle: (lat: number) => `hsl(${180 + lat * 2}, 50%, 50%)`,
-			}
-		});
+            globalProgress = (globalProgress + 0.002) % 1;
 
-		animationFrame = 0;
-	});
+            globe.update({
+                phi: baseRotation + targetRotation,
+                markers: getMarkers(),
+            });
 
-	onDestroy(() => {
-		if (animationFrame) cancelAnimationFrame(animationFrame);
-	});
+            animationId = requestAnimationFrame(animate);
+        }
+
+        animate();
+    });
+
+    onDestroy(() => {
+        if (globe) globe.destroy();
+        if (animationId) cancelAnimationFrame(animationId);
+    });
 </script>
 
 <div class="globe-container">
-	<canvas bind:this={canvas}></canvas>
+    <canvas
+        bind:this={canvas}
+        on:pointerdown={onPointerDown}
+        on:pointermove={onPointerMove}
+        on:pointerup={onPointerUp}
+        on:pointerleave={onPointerUp}
+    ></canvas>
 </div>
 
 <style>
-	.globe-container {
-		width: 100%;
-		height: 100%;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-	}
+    .globe-container {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
 
-	canvas {
-		width: 600px;
-		height: 600px;
-		max-width: 100%;
-		max-height: 100%;
-	}
+    canvas {
+        width: 600px;
+        height: 600px;
+        max-width: 100%;
+        max-height: 100%;
+        cursor: grab;
+    }
+
+    canvas:active {
+        cursor: grabbing;
+    }
 </style>
