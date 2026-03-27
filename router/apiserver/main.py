@@ -148,26 +148,53 @@ def post_qos_aggregation():
     data = []
     for sys_ip, vessel in VESSEL_DB.items():
         for link_name, t in vessel["transports"].items():
+            # Call live metrics to ensure global drop counters mutate properly
             _, _, _, _, _, _, _ = get_live_metrics(t)
             
-            # Simple simulation of Voice vs Bulk queues based on health
-            deg_factor = (100 - t["health_percentage"]) / 100.0
+            health = t["health_percentage"]
+            deg_factor = (100 - health) / 100.0
+            
+            # REAL-WORLD QoS BEHAVIOR:
+            # 1. Base Noise: Even a 100% healthy link has tiny microburst drops (0-3 kbps)
+            base_noise_q0 = random.randint(0, 1)
+            base_noise_q3 = random.randint(1, 5)
+            
+            q0_drops = base_noise_q0
+            q3_drops = base_noise_q3
+            
+            # 2. QoS Prioritization:
+            # If health degrades, Queue3 (Bulk) is immediately sacrificed.
+            if health < 100:
+                q3_drops += int(deg_factor * 800) + random.randint(10, 50)
+                
+            # Queue0 (Voice/Telemetry) is strictly protected. It ONLY drops if health crashes below 40%.
+            if health < 40:
+                q0_drops += int(deg_factor * 150) + random.randint(5, 20)
+
+            # Apply slight +/- 10% jitter to transmitted packets to simulate living traffic flows
+            q0_tx = int((5000 if health > 20 else 500) * random.uniform(0.9, 1.1))
+            q3_tx = int((15000 if health > 20 else 2000) * random.uniform(0.9, 1.1))
+
             data.append({
                 "vdevice-name": vessel["identity"]["device_id"],
                 "interface": t["physical_interface"],
                 "queue_name": "Queue0",
-                "drop_in_kbps": int(deg_factor * 50), 
-                "tx_pkts": 5000 if t["health_percentage"] > 20 else 500,
-                "queued_pkts": int(deg_factor * 100)
+                "drop_in_kbps": q0_drops,
+                "tx_pkts": q0_tx,
+                # Voice queues generally don't buffer much; they drop rather than delay
+                "queued_pkts": int(deg_factor * 10) + random.randint(0, 2)
             })
+            
             data.append({
                 "vdevice-name": vessel["identity"]["device_id"],
                 "interface": t["physical_interface"],
                 "queue_name": "Queue3",
-                "drop_in_kbps": int(deg_factor * 10),
-                "tx_pkts": 15000 if t["health_percentage"] > 20 else 2000,
-                "queued_pkts": int(deg_factor * 500)
+                "drop_in_kbps": q3_drops,
+                "tx_pkts": q3_tx,
+                # Bulk queues have huge buffers, so queuing spikes heavily during congestion
+                "queued_pkts": int(deg_factor * 1200) + random.randint(20, 100)
             })
+            
     return jsonify({"data": data})
 
 @app.route('/dataservice/template/policy/definition/approute/<policy_id>', methods=['GET', 'PUT'])
