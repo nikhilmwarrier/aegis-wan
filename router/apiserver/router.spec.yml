@@ -11,6 +11,11 @@ components:
     GenericDataArrayResponse:
       type: object
       properties:
+        header:
+          type: object
+          properties:
+            generatedOn:
+              type: integer
         data:
           type: array
           items:
@@ -97,62 +102,27 @@ components:
       properties:
         message:
           type: string
-        current_state:
-          type: object
-          properties:
-            color:
-              type: string
-            interface:
-              type: string
-            mtu:
-              type: integer
-            base_latency:
-              type: integer
-            health:
-              type: integer
-
-    SimStateResponse:
-      type: object
-      properties:
-        active_preferred_color:
-          type: string
-        links:
-          type: object
-          additionalProperties:
-            type: object
 
     SimOverviewResponse:
       type: object
-      properties:
-        system_status:
-          type: string
-        active_routing:
-          type: object
-          properties:
-            preferred_color:
-              type: string
-            link_name:
-              type: string
-        link_diagnostics:
-          type: object
-          additionalProperties:
+      additionalProperties:
+        type: object
+        properties:
+          active_color:
+            type: string
+          active_policy:
+            type: string
+          links:
             type: object
-            properties:
-              health_percentage:
-                type: string
-              status:
-                type: string
-              sdwan_color:
-                type: string
-              real_time_snapshot:
-                type: object
-                properties:
-                  latency_ms:
-                    type: integer
-                  packet_loss_percent:
-                    type: number
-                  video_qoe_score:
-                    type: string
+            additionalProperties:
+              type: object
+              properties:
+                health:
+                  type: string
+                accumulated_tx_drops:
+                  type: integer
+                live_metrics:
+                  type: string
 
 paths:
   # ==========================================
@@ -303,6 +273,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ActivationResponse'
+        '404':
+          description: Policy not found
 
   /dataservice/device/action/status/{task_id}:
     get:
@@ -335,11 +307,11 @@ paths:
   # ==========================================
   # AEGIS-WAN CONTROL & INJECTION ENDPOINTS
   # ==========================================
-  /sim/control/health/{system_id}/{link_type}:
+  /sim/control/health/{system_ip}/{link_type}:
     post:
       summary: Degrade or improve a specific link's health for a specific router
       parameters:
-        - name: system_id
+        - name: system_ip
           in: path
           required: true
           description: The System-IP of the target vessel router (e.g., 10.10.1.13)
@@ -363,28 +335,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SimHealthResponse'
-        '400':
-          description: Invalid link type or missing payload
         '404':
           description: Vessel or link type not found
-
-  /sim/control/state:
-    get:
-      summary: Get raw internal simulation state
-      responses:
-        '200':
-          description: Internal JSON dictionary of active parameters
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SimStateResponse'
 
   /sim/overview:
     get:
       summary: Get human-friendly diagnostics dashboard data
       responses:
         '200':
-          description: Real-time calculated diagnostics view
+          description: Real-time calculated diagnostics view mapping hostnames to their status
           content:
             application/json:
               schema:
