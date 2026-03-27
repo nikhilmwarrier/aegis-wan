@@ -141,67 +141,81 @@ paths:
     get:
       summary: Get device inventory
       responses:
-        "200":
+        '200':
           description: OK
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GenericDataArrayResponse"
+                $ref: '#/components/schemas/GenericDataArrayResponse'
 
   /dataservice/device/tloc:
     get:
       summary: Get TLOC status list
+      parameters:
+        - name: deviceId
+          in: query
+          required: true
+          description: The system-ip of the device
+          schema:
+            type: string
       responses:
-        "200":
+        '200':
           description: OK
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GenericDataArrayResponse"
+                $ref: '#/components/schemas/GenericDataArrayResponse'
 
   /dataservice/device/interface:
     get:
       summary: Get real-time interface statistics
+      parameters:
+        - name: deviceId
+          in: query
+          required: true
+          description: The system-ip of the device
+          schema:
+            type: string
       responses:
-        "200":
+        '200':
           description: OK
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GenericDataArrayResponse"
+                $ref: '#/components/schemas/GenericDataArrayResponse'
 
   /dataservice/statistics/approute:
     post:
       summary: Get aggregated App-Route data
       responses:
-        "200":
+        '200':
           description: OK
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GenericDataArrayResponse"
+                $ref: '#/components/schemas/GenericDataArrayResponse'
 
   /dataservice/statistics/interface/aggregation:
     post:
       summary: Get aggregated interface statistics
       responses:
-        "200":
+        '200':
           description: OK
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GenericDataArrayResponse"
+                $ref: '#/components/schemas/GenericDataArrayResponse'
 
   /dataservice/statistics/qos/aggregation:
     post:
       summary: Get aggregated QoS statistics
       responses:
-        "200":
+        '200':
           description: OK
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GenericDataArrayResponse"
+                $ref: '#/components/schemas/GenericDataArrayResponse'
 
   /dataservice/template/policy/definition/approute/{policy_id}:
     get:
@@ -213,12 +227,12 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: OK
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PolicyDefinitionResponse"
+                $ref: '#/components/schemas/PolicyDefinitionResponse'
     put:
       summary: Update App-Route policy definition
       parameters:
@@ -231,14 +245,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PolicyDefinitionResponse"
+              $ref: '#/components/schemas/PolicyDefinitionResponse'
       responses:
-        "200":
+        '200':
           description: OK
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PolicyUpdateResponse"
+                $ref: '#/components/schemas/PolicyUpdateResponse'
 
   /dataservice/template/policy/vsmart/activate/{policy_id}:
     post:
@@ -250,12 +264,12 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: Task ID
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ActivationResponse"
+                $ref: '#/components/schemas/ActivationResponse'
 
   /dataservice/device/action/status/{task_id}:
     get:
@@ -267,31 +281,37 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        '200':
           description: OK
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GenericDataArrayResponse"
+                $ref: '#/components/schemas/GenericDataArrayResponse'
 
   /dataservice/auditlog:
     get:
       summary: Retrieve administrative audit logs
       responses:
-        "200":
+        '200':
           description: OK
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GenericDataArrayResponse"
+                $ref: '#/components/schemas/GenericDataArrayResponse'
 
   # ==========================================
   # AEGIS-WAN CONTROL & INJECTION ENDPOINTS
   # ==========================================
-  /sim/control/health/{link_type}:
+  /sim/control/health/{system_id}/{link_type}:
     post:
-      summary: Degrade or improve a specific link's health
+      summary: Degrade or improve a specific link's health for a specific router
       parameters:
+        - name: system_id
+          in: path
+          required: true
+          description: The System-IP of the target vessel router (e.g., 10.10.1.13)
+          schema:
+            type: string
         - name: link_type
           in: path
           required: true
@@ -302,35 +322,37 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SimHealthRequest"
+              $ref: '#/components/schemas/SimHealthRequest'
       responses:
-        "200":
+        '200':
           description: Health successfully updated
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SimHealthResponse"
-        "400":
+                $ref: '#/components/schemas/SimHealthResponse'
+        '400':
           description: Invalid link type or missing payload
+        '404':
+          description: Vessel or link type not found
 
   /sim/control/state:
     get:
       summary: Get raw internal simulation state
       responses:
-        "200":
+        '200':
           description: Internal JSON dictionary of active parameters
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SimStateResponse"
+                $ref: '#/components/schemas/SimStateResponse'
 
   /sim/overview:
     get:
       summary: Get human-friendly diagnostics dashboard data
       responses:
-        "200":
+        '200':
           description: Real-time calculated diagnostics view
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SimOverviewResponse"
+                $ref: '#/components/schemas/SimOverviewResponse'

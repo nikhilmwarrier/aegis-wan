@@ -12,9 +12,23 @@ Returns the inventory of devices. Use this to discover the `system-ip` (deviceId
     {
       "deviceId": "172.16.255.11",
       "system-ip": "10.10.1.13",
-      "host-name": "Vessel-Router-Alpha",
+      "host-name": "Aegis-Vessel-Alpha",
       "reachability": "reachable",
       "status": "normal"
+    },
+    {
+      "deviceId": "172.16.255.12",
+      "system-ip": "10.10.2.14",
+      "host-name": "Aegis-Vessel-Beta",
+      "reachability": "reachable",
+      "status": "normal"
+    },
+    {
+      "deviceId": "172.16.255.13",
+      "system-ip": "10.10.3.15",
+      "host-name": "Aegis-Vessel-Gamma",
+      "reachability": "unreachable",
+      "status": "down"
     }
   ]
 }
