@@ -214,6 +214,18 @@ def policy_definition(policy_id):
     elif request.method == 'PUT':
         new_def = request.json.get("policyDefinition", {})
         POLICY_DB[policy_id] = new_def
+        
+        # --- NEW LOGGING CODE ---
+        new_color = new_def.get("sequences", [{}])[0].get("action", {}).get("preferredColor", "unknown")
+        AUDIT_LOGS.append({
+            "entry_time": int(time.time() * 1000),
+            "user": "aegis-agent",
+            "action": "Edit Policy Definition",
+            "details": f"Policy {policy_id} updated. Preferred color set to {new_color}.",
+            "status": "Success"
+        })
+        # ------------------------
+
         return jsonify({"masterTemplatesAffected": ["vessel-master-template-1"]})
 
 @app.route('/dataservice/template/policy/vsmart/activate/<policy_id>', methods=['POST'])
@@ -238,7 +250,7 @@ def activate_policy(policy_id):
     task_id = f"push_action_{uuid.uuid4().hex[:8]}"
     TASKS[task_id] = "Success"
     
-    AUDIT_LOGS.insert(0, {
+    AUDIT_LOGS.append({
         "entry_time": int(time.time() * 1000),
         "user": "aegis-agent",
         "action": "Activate Centralized Policy",
