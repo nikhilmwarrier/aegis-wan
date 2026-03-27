@@ -1,17 +1,65 @@
 openapi: 3.0.1
 info:
   title: Aegis-WAN Simulator API
-  description: API surface for simulating Cisco SD-WAN observability and control plane operations.
+  description: API surface for simulating Cisco SD-WAN observability and control plane operations based on vManage specifications.
   version: 1.0.0
 servers:
   - url: /dataservice
+
+components:
+  schemas:
+    GenericDataArrayResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    AppRoutePolicyDefinitionResponse:
+      type: object
+      properties:
+        policyDefinition:
+          type: object
+          properties:
+            name:
+              type: string
+            description:
+              type: string
+            sequences:
+              type: array
+              items:
+                type: object
+          additionalProperties: true
+
+    PolicyUpdateResponse:
+      type: object
+      properties:
+        masterTemplatesAffected:
+          type: array
+          items:
+            type: string
+
+    AsyncActionResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          description: The taskId of the asynchronous operation
+
 paths:
   /device:
     get:
       summary: Get device inventory
       responses:
         "200":
-          description: OK
+          description: Successful response containing a list of devices
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericDataArrayResponse"
+
   /device/tloc:
     get:
       summary: Get TLOC status list
@@ -23,7 +71,12 @@ paths:
             type: string
       responses:
         "200":
-          description: OK
+          description: Successful response containing TLOC status data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericDataArrayResponse"
+
   /device/interface:
     get:
       summary: Get real-time interface statistics
@@ -35,7 +88,12 @@ paths:
             type: string
       responses:
         "200":
-          description: OK
+          description: Successful response containing hardware status and MTU values
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericDataArrayResponse"
+
   /statistics/approute:
     post:
       summary: Get aggregated App-Route data
@@ -46,7 +104,12 @@ paths:
               type: object
       responses:
         "200":
-          description: OK
+          description: Successful response containing BFD metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericDataArrayResponse"
+
   /statistics/interface/aggregation:
     post:
       summary: Get aggregated interface statistics
@@ -57,7 +120,12 @@ paths:
               type: object
       responses:
         "200":
-          description: OK
+          description: Successful response containing historical drop and throughput metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericDataArrayResponse"
+
   /statistics/qos/aggregation:
     post:
       summary: Get aggregated QoS statistics
@@ -68,7 +136,12 @@ paths:
               type: object
       responses:
         "200":
-          description: OK
+          description: Successful response containing queue-specific congestion data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericDataArrayResponse"
+
   /template/policy/definition/approute/{id}:
     get:
       summary: Get App-Route policy definition
@@ -80,7 +153,11 @@ paths:
             type: string
       responses:
         "200":
-          description: OK
+          description: Successful response containing the current AAR policy definition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppRoutePolicyDefinitionResponse"
     put:
       summary: Update App-Route policy definition
       parameters:
@@ -93,10 +170,15 @@ paths:
         content:
           application/json:
             schema:
-              type: object
+              $ref: "#/components/schemas/AppRoutePolicyDefinitionResponse"
       responses:
         "200":
-          description: OK
+          description: Successful update response indicating affected templates
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PolicyUpdateResponse"
+
   /template/policy/vsmart/activate/{policyId}:
     post:
       summary: Activate Centralized Policy on vSmart
@@ -108,7 +190,12 @@ paths:
             type: string
       responses:
         "200":
-          description: Returns an async taskId
+          description: Returns an async taskId for the configuration push
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AsyncActionResponse"
+
   /device/action/status/{taskId}:
     get:
       summary: Monitor status of asynchronous task
@@ -120,10 +207,19 @@ paths:
             type: string
       responses:
         "200":
-          description: OK
+          description: Successful response containing task completion status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericDataArrayResponse"
+
   /auditlog:
     get:
       summary: Retrieve administrative audit logs
       responses:
         "200":
-          description: OK
+          description: Successful response containing audit log entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericDataArrayResponse"
