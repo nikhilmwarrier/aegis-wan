@@ -146,25 +146,15 @@
     });
 </script>
 
-<div class="globe-container">
-    <canvas
-        bind:this={canvas}
-        on:pointerdown={onPointerDown}
-        on:pointermove={onPointerMove}
-        on:pointerup={onPointerUp}
-        on:pointerleave={onPointerUp}
-    ></canvas>
-</div>
+<canvas
+    bind:this={canvas}
+    on:pointerdown={onPointerDown}
+    on:pointermove={onPointerMove}
+    on:pointerup={onPointerUp}
+    on:pointerleave={onPointerUp}
+></canvas>
 
 <style>
-    .globe-container {
-        width: 100%;
-        height: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-    }
-
     canvas {
         width: 600px;
         height: 600px;
