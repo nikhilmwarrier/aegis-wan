@@ -1,102 +1,59 @@
 <script lang="ts">
     import { onMount, onDestroy } from "svelte";
     import createGlobe from "cobe";
-    import { smoothRoute } from "../helpers/globe";
+    import {
+        smoothRoute,
+        getGroundedArcs,
+        type VesselData,
+        type VisualVessel,
+    } from "../helpers/globe";
 
+    // --- Props ---
+    export let vessels: VesselData[] = [];
+
+    // --- State ---
     let canvas: HTMLCanvasElement;
     let globe: any;
     let animationId: number;
 
-    interface Vessel {
-        name: string;
-        route: [number, number][]; // Changed from 'from/to' to an array of waypoints
-    }
+    let visualVessels: VisualVessel[] = [];
+    let cachedArcs: any[] = [];
 
-    // You will need real maritime routing data to make these accurate.
-    // These are simplified waypoints routing around landmasses.
-    const vessels: Vessel[] = [
-        {
-            name: "Atlantic Pioneer",
-            route: [
-                [51.885, 4.2867], // Rotterdam
-                [49.5, -5.5], // English Channel exit
-                [40.0, -40.0], // Mid-Atlantic
-                [40.6677, -74.0407], // New York
-            ],
-        },
-        {
-            name: "Pacific Voyager",
-            route: [
-                [31.35, 121.5], // Shanghai
-                [30.0, 130.0], // East China Sea
-                [45.0, 160.0], // North Pacific curve
-                [33.7292, -118.262], // Los Angeles
-            ],
-        },
-    ];
-
-    const smoothedVessels = vessels.map((v) => ({
-        ...v,
-        route: smoothRoute(v.route, 4),
-    }));
-
-    let phi = 0;
     let baseRotation = 0;
     let targetRotation = 0;
     let velocity = 0;
     let isDragging = false;
     let lastPointerX: number | null = null;
-    let globalProgress = 0; // Single progress tracker for simplicity
 
-    // Replaces the complex trig with simple linear interpolation between waypoints
-    function getPositionOnRoute(
-        route: [number, number][],
-        progress: number,
-    ): [number, number] {
-        if (progress >= 1) return route[route.length - 1];
-        if (progress <= 0) return route[0];
-
-        const totalSegments = route.length - 1;
-        const exactSegment = progress * totalSegments;
-        const segmentIndex = Math.floor(exactSegment);
-        const segmentProgress = exactSegment - segmentIndex;
-
-        const start = route[segmentIndex];
-        const end = route[segmentIndex + 1];
-
-        // Simple linear interpolation
-        const lat = start[0] + (end[0] - start[0]) * segmentProgress;
-        let lonDiff = end[1] - start[1];
-
-        // Handle crossing the antimeridian (date line)
-        if (lonDiff > 180) lonDiff -= 360;
-        if (lonDiff < -180) lonDiff += 360;
-
-        const lon = start[1] + lonDiff * segmentProgress;
-        return [lat, lon];
-    }
-
-    function getMarkers() {
-        return smoothedVessels.map((vessel) => ({
-            location: getPositionOnRoute(vessel.route, globalProgress),
-            size: 0.04,
-            color: [0.94, 0.27, 0.27] as [number, number, number],
-        }));
-    }
-
-    function getGroundedArcs() {
-        const arcs = [];
-        for (const vessel of smoothedVessels) {
-            for (let i = 0; i < vessel.route.length - 1; i++) {
-                arcs.push({
-                    from: vessel.route[i],
-                    to: vessel.route[i + 1],
-                });
+    // --- Reactivity ---
+    // Listen for prop updates from your server
+    $: {
+        // Sync targets
+        vessels.forEach((vessel, i) => {
+            if (!visualVessels[i]) {
+                // New vessel: start exactly at the provided position
+                visualVessels[i] = {
+                    currentPos: [...vessel.pos],
+                    targetPos: [...vessel.pos],
+                };
+            } else {
+                // Existing vessel: update target for smooth easing
+                visualVessels[i].targetPos = [...vessel.pos];
             }
+        });
+
+        // Clean up removed vessels
+        if (visualVessels.length > vessels.length) {
+            visualVessels.length = vessels.length;
         }
-        return arcs;
+
+        // Cache the grounded arcs so we don't recalculate heavy routing every frame
+        cachedArcs = vessels.flatMap((v) =>
+            getGroundedArcs(smoothRoute(v.path, 4)),
+        );
     }
 
+    // --- Interaction ---
     function onPointerDown(e: PointerEvent) {
         isDragging = true;
         lastPointerX = e.clientX;
@@ -116,6 +73,7 @@
         lastPointerX = null;
     }
 
+    // --- Lifecycle ---
     onMount(() => {
         globe = createGlobe(canvas, {
             devicePixelRatio: 2,
@@ -130,26 +88,50 @@
             baseColor: [0.1, 0.1, 0.15],
             markerColor: [0.94, 0.27, 0.27],
             glowColor: [0.3, 0.3, 0.5],
-            markers: getMarkers(),
-            arcs: getGroundedArcs(), // Use the generated arc segments
+            markers: [],
+            arcs: [],
             arcColor: [0.2, 0.4, 0.8],
-            arcWidth: 1.5,
-            arcHeight: 0.005, // NEAR ZERO: Grounds the path to the earth's surface
+            arcWidth: 0.75,
+            arcHeight: 0.005,
             markerElevation: 0.02,
         });
 
         function animate() {
+            // Handle Globe Drag Momentum
             if (!isDragging) {
-                baseRotation += 0.002;
+                baseRotation += 0.001; // Slower ambient rotation
                 velocity *= 0.95;
                 targetRotation += velocity;
             }
 
-            globalProgress = (globalProgress + 0.002) % 1;
+            // Ease markers towards their server-provided targets
+            visualVessels.forEach((v) => {
+                // Lattitude easing (Standard)
+                v.currentPos[0] += (v.targetPos[0] - v.currentPos[0]) * 0.05;
+
+                // Longitude easing (Accounts for Date Line crossing)
+                let lonDiff = v.targetPos[1] - v.currentPos[1];
+                if (lonDiff > 180) lonDiff -= 360;
+                if (lonDiff < -180) lonDiff += 360;
+
+                v.currentPos[1] += lonDiff * 0.05;
+
+                // Keep longitude clamped between -180 and 180
+                v.currentPos[1] =
+                    ((((v.currentPos[1] + 180) % 360) + 360) % 360) - 180;
+            });
+
+            // Map visual state to COBE markers
+            const markers = visualVessels.map((v) => ({
+                location: v.currentPos,
+                size: 0.04,
+                color: [0.94, 0.27, 0.27] as [number, number, number],
+            }));
 
             globe.update({
                 phi: baseRotation + targetRotation,
-                markers: getMarkers(),
+                markers: markers,
+                arcs: cachedArcs, // Apply the reactively cached arcs
             });
 
             animationId = requestAnimationFrame(animate);
