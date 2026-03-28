@@ -126,8 +126,8 @@ def fetch_and_update_metrics():
 # 4. MAIN RUNNER
 # ==========================================
 if __name__ == '__main__':
-    start_http_server(9877)
-    print("Prometheus Exporter running on http://127.0.0.1:9877/metrics ...")
+    start_http_server(8002)
+    print("Prometheus Exporter running on http://127.0.0.1:8002/metrics ...")
     
     while True:
         fetch_and_update_metrics()
