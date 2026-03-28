@@ -41,27 +41,46 @@ AUDIT_LOGS = []
 # REALISTIC TELEMETRY GENERATOR
 # ==========================================
 
-def get_live_metrics(transport):
-    """Applies realistic jitter to baselines and continually accumulates drops."""
+def _read_live_metrics(transport):
+    """
+    Pure read: computes and returns current metrics from transport baselines
+    without mutating any state. Safe to call multiple times per polling cycle
+    without inflating accumulated drop counters.
+    Returns: (lat, loss, jit, rx, tx, new_drops, vqoe)
+    """
     health = transport["health_percentage"]
     bases = transport["baselines"]
-    
+
     deg = (100 - health) / 100.0
-    
+
     lat = int(bases["base_latency_ms"] + (bases["base_latency_ms"] * 5 * deg) + random.randint(-2, 2))
     jit = int(bases["base_jitter_ms"] + (deg * 100) + random.randint(-1, 1))
     loss = round(min(100.0, bases["base_loss_percent"] + (deg * 40.0) + (random.random() if deg > 0 else 0)), 1)
-    
+
     rx = int(bases["max_rx_kbps"] * (health / 100.0) * random.uniform(0.95, 1.0))
     tx = int(bases["max_tx_kbps"] * (health / 100.0) * random.uniform(0.95, 1.0))
-    
+
     new_drops = int(deg * random.randint(50, 200))
+
+    vqoe = max(1, int(10 - (deg * 9)))
+
+    return max(1, lat), max(0, loss), max(1, jit), rx, tx, new_drops, vqoe
+
+
+def get_live_metrics(transport):
+    """
+    Accumulating wrapper: calls _read_live_metrics() then applies the drop
+    accumulation side-effect. Must be called exactly ONCE per polling cycle
+    (only from post_approute) so that accumulated_stats reflects one tick
+    of real elapsed time, not one tick per endpoint polled.
+    All other endpoints call _read_live_metrics() directly.
+    """
+    lat, loss, jit, rx, tx, new_drops, vqoe = _read_live_metrics(transport)
+
     transport["accumulated_stats"]["total_tx_drops"] += new_drops
     transport["accumulated_stats"]["total_rx_drops"] += int(new_drops * 0.3)
-    
-    vqoe = max(1, int(10 - (deg * 9)))
-    
-    return max(1, lat), max(0, loss), max(1, jit), rx, tx, new_drops, vqoe
+
+    return lat, loss, jit, rx, tx, new_drops, vqoe
 
 # ==========================================
 # CISCO vMANAGE SIMULATION ENDPOINTS
@@ -98,7 +117,7 @@ def get_interface():
     vessel = VESSEL_DB[device_id]
     data = []
     for link_name, t in vessel["transports"].items():
-        _, _, _, rx, tx, _, _ = get_live_metrics(t)
+        _, _, _, rx, tx, _, _ = _read_live_metrics(t)  # BUG-2: read-only, no drop accumulation
         data.append({
             "if-name": t["physical_interface"],
             "oper-status": t["oper_status"],
@@ -115,15 +134,28 @@ def post_approute():
     data = []
     for sys_ip, vessel in VESSEL_DB.items():
         for link_name, t in vessel["transports"].items():
-            lat, loss, jit, _, _, _, vqoe = get_live_metrics(t)
-            data.append({
-                "vdevice-name": vessel["identity"]["device_id"],
-                "local-color": t["sdwan_color"],
-                "latency": lat,
-                "loss_percentage": loss,
-                "jitter": jit,
-                "vqoe_score": vqoe
-            })
+            if t["oper_status"] == "down":
+                # BUG-4: Dead link — emit zeroed telemetry so the model learns
+                # that a down link produces no signal, matching real deployment.
+                # Accumulation is also skipped — a down link generates no drops.
+                data.append({
+                    "vdevice-name": vessel["identity"]["device_id"],
+                    "local-color": t["sdwan_color"],
+                    "latency": 0,
+                    "loss_percentage": 0.0,
+                    "jitter": 0,
+                    "vqoe_score": 0
+                })
+            else:
+                lat, loss, jit, _, _, _, vqoe = get_live_metrics(t)
+                data.append({
+                    "vdevice-name": vessel["identity"]["device_id"],
+                    "local-color": t["sdwan_color"],
+                    "latency": lat,
+                    "loss_percentage": loss,
+                    "jitter": jit,
+                    "vqoe_score": vqoe
+                })
     return jsonify({"data": data})
 
 @app.route('/dataservice/statistics/interface/aggregation', methods=['POST'])
@@ -131,7 +163,7 @@ def post_interface_aggregation():
     data = []
     for sys_ip, vessel in VESSEL_DB.items():
         for link_name, t in vessel["transports"].items():
-            _, _, _, rx, tx, _, _ = get_live_metrics(t)
+            _, _, _, rx, tx, _, _ = _read_live_metrics(t)  # BUG-2: read-only, no drop accumulation
             data.append({
                 "vdevice-name": vessel["identity"]["device_id"],
                 "interface": t["physical_interface"],
@@ -147,8 +179,30 @@ def post_qos_aggregation():
     data = []
     for sys_ip, vessel in VESSEL_DB.items():
         for link_name, t in vessel["transports"].items():
-            _, _, _, _, _, _, _ = get_live_metrics(t)
-            
+            if t["oper_status"] == "down":
+                # BUG-4: Dead link — all QoS metrics are zero. Emit two zeroed
+                # queue rows so StateBuilder receives the expected row structure.
+                for queue in ("Queue0", "Queue3"):
+                    data.append({
+                        "vdevice-name": vessel["identity"]["device_id"],
+                        "interface": t["physical_interface"],
+                        "queue_name": queue,
+                        "drop_in_kbps": 0,
+                        "tx_pkts": 0,
+                        "queued_pkts": 0
+                    })
+                continue
+
+            # FIX (dead call removed): The previous `_, _, _, _, _, _, _ = _read_live_metrics(t)`
+            # call here was a vestige of the BUG-2 accumulator refactor. _read_live_metrics()
+            # is now a pure function, so this call did nothing except silently consume
+            # 5–6 draws from Python's global Mersenne Twister state per transport per poll.
+            # With 2 transports that's 10–12 wasted random draws per sample (30,000–36,000
+            # over a full 3,000-sample run), shifting the RNG position for every subsequent
+            # call in this block (base_noise_q0, base_noise_q3, etc.) to positions that
+            # will never occur during live inference. Removed to eliminate train/inference
+            # distribution mismatch on features 9–20.
+
             health = t["health_percentage"]
             deg_factor = (100 - health) / 100.0
             
@@ -304,7 +358,7 @@ def get_sim_overview():
             "links": {}
         }
         for link_name, t in vessel["transports"].items():
-            lat, loss, jit, _, _, _, _ = get_live_metrics(t)
+            lat, loss, jit, _, _, _, _ = _read_live_metrics(t)  # BUG-2: read-only, no drop accumulation
             dashboard[vessel["identity"]["host_name"]]["links"][link_name] = {
                 "health": f"{t['health_percentage']}%",
                 "accumulated_tx_drops": t["accumulated_stats"]["total_tx_drops"],
