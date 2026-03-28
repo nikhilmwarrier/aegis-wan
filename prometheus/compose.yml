@@ -1,0 +1,14 @@
+version: "3.8"
+
+services:
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus_server
+    ports:
+      - "9090:9090"
+    volumes:
+      # The :ro,z ensures it can read the file even if SELinux is running
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro,z
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped

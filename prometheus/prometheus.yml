@@ -1,0 +1,8 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: "aegis_sdwan"
+    static_configs:
+      # host.docker.internal lets the container talk to your local machine's port 9877
+      - targets: ["host.docker.internal:9877"]
