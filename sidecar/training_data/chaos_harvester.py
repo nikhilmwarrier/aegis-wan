@@ -1,118 +1,98 @@
 import requests
-import time
 import json
 import csv
 import random
+import time
+
+# Import the exact StateBuilder used in the Edge Agent (Guarantees 100% Parity)
+from statebuilder import StateBuilder
 
 # Configuration
-API_BASE = "http://localhost:8000"
+API_BASE = "http://127.0.0.1:8000"
 DATASET_FILE = "aegis_training_data.csv"
-SAMPLES_TO_GENERATE = 1500
+SAMPLES_TO_GENERATE = 3000  # Increased for better PyTorch convergence
 
-class StateBuilder24D:
-    """Updated to strictly 24 Dimensions (No Ethernet, No ThousandEyes)."""
-    def _normalize(self, value, min_val, max_val):
-        if max_val == min_val: return 0.0 
-        value = max(min_val, min(value, max_val))
-        return (value - min_val) / (max_val - min_val)
-
-    def _encode_queue(self, queue_name):
-        if queue_name == "Voice": return [1.0, 0.0, 0.0, 0.0]
-        elif queue_name == "Video": return [0.0, 1.0, 0.0, 0.0]
-        elif queue_name == "Data": return [0.0, 0.0, 1.0, 0.0]
-        else: return [0.0, 0.0, 0.0, 1.0]
-
-    def _encode_color(self, color_name):
-        if color_name == "biz-internet": return [1.0, 0.0, 0.0]
-        elif color_name == "cellular": return [0.0, 1.0, 0.0]
-        else: return [0.0, 0.0, 1.0]
-
-    def construct_tensor_list(self, approute_data, tloc_data, qos_data, vsmart_active):
-        """Returns a flat Python list of 24 floats to be saved to CSV."""
-        state_vector = []
-
-        # Pad to ensure exactly 2 links are processed (Satellite, 5G)
-        approute_data = (approute_data + [{}, {}])[:2]
-        tloc_data = (tloc_data + [{}, {}])[:2]
-        qos_data = (qos_data + [{}, {}])[:2]
-
-        # 1-6: App-Route
-        for link in approute_data: 
-            state_vector.append(self._normalize(link.get("latency", 0), 0, 1000))
-            state_vector.append(self._normalize(link.get("loss_percentage", 0.0), 0, 100))
-            state_vector.append(self._normalize(link.get("jitter", 0), 0, 500))
-
-        # 7-8: TLOC Status
-        for link in tloc_data:
-            state_vector.append(1.0 if link.get("state", "").lower() == "up" else 0.0)
-
-        # 9-20: QoS Telemetry & Queue One-Hot
-        for link in qos_data:
-            state_vector.append(self._normalize(link.get("drop_in_kbps", 0), 0, 10000))
-            state_vector.append(self._normalize(link.get("queued_pkts", 0), 0, 5000))
-            state_vector.extend(self._encode_queue(link.get("queue_name", "Default")))
-
-        # 21-24: Policy Context
-        state_vector.append(1.0 if vsmart_active.get("isPolicyActivated", False) else 0.0)
-        state_vector.extend(self._encode_color(vsmart_active.get("preferredColor", "default").lower()))
-
-        return state_vector
+def get_active_link_name(system_ip):
+    """Maps the active SD-WAN color to the physical link name."""
+    resp = requests.get(f"{API_BASE}/sim/overview")
+    resp.raise_for_status()
+    
+    # Extract the host name for our system_ip (Usually the only one in the mock)
+    dashboard = resp.json()
+    host_data = list(dashboard.values())[0] 
+    active_color = host_data.get("active_color", "default")
+    
+    if active_color == "biz-internet":
+        return "Satellite"
+    elif active_color == "cellular":
+        return "5G"
+    else:
+        return random.choice(["Satellite", "5G"]) # Fallback
 
 def run_chaos_harvest():
     print("[SYSTEM] Initializing Chaos Engineering Sandbox...")
     
-    # 1. Resolve Target Device IP
+    # 1. Resolve Target Device IP (Fixed API Black Hole Bug)
     resp = requests.get(f"{API_BASE}/dataservice/device")
+    resp.raise_for_status()
     devices = resp.json().get("data", [])
+    
     if not devices:
-        print("ERROR: No devices found in simulation.")
+        print("[ERROR] No devices found in simulation. Is Flask running?")
         return
-    system_ip = devices[0]
+        
+    system_ip = devices[0]["system_ip"] # FIXED: Safely extracting the string
     print(f"[SYSTEM] Locked onto target device: {system_ip}")
     
-    builder = StateBuilder24D()
-    links = ["Satellite", "5G"] # Strictly Dual-WAN
+    builder = StateBuilder()
     
-    # Prepare CSV
     with open(DATASET_FILE, mode='w', newline='') as f:
         writer = csv.writer(f)
-        # 24 features + 1 label
         headers = [f"f_{i}" for i in range(24)] + ["label"]
         writer.writerow(headers)
         
-        print(f"[SYSTEM] Harvesting {SAMPLES_TO_GENERATE} records...")
+        print(f"[SYSTEM] Harvesting {SAMPLES_TO_GENERATE} balanced records...")
+        
         for i in range(SAMPLES_TO_GENERATE):
-            # A. The Chaos Monkey: Randomly alter network health
-            target_link = random.choice(links)
-            health_val = random.choice([
-                random.randint(85, 100), # Stable
-                random.randint(45, 80),  # Degrading
-                random.randint(0, 40)    # Failing
-            ])
+            # A. Determine Active Link to target for our label
+            active_link = get_active_link_name(system_ip)
+            backup_link = "5G" if active_link == "Satellite" else "Satellite"
             
-            # Inject failure
-            requests.post(f"{API_BASE}/sim/control/health/{system_ip}/{target_link}", json={"health": health_val})
+            # B. Force a perfectly balanced dataset (33% Stable, 33% Degrading, 33% Failing)
+            target_class = i % 3 
+            if target_class == 0:   # STABLE
+                active_health = random.randint(81, 100)
+            elif target_class == 1: # DEGRADING
+                active_health = random.randint(41, 80)
+            else:                   # FAILING
+                active_health = random.randint(0, 40)
+                
+            backup_health = random.randint(0, 100) # Backup link health is completely random noise
             
-            # Ground Truth Labeling Strategy
-            if health_val > 80: label = 0
-            elif health_val > 40: label = 1
-            else: label = 2
+            # C. Inject Chaos into the Router (Fixed Silent 404 Bug)
+            r1 = requests.post(f"{API_BASE}/sim/control/health/{system_ip}/{active_link}", json={"health": active_health})
+            r1.raise_for_status() 
+            
+            r2 = requests.post(f"{API_BASE}/sim/control/health/{system_ip}/{backup_link}", json={"health": backup_health})
+            r2.raise_for_status()
 
-            # B. The Observer: Poll the resulting telemetry
-            tloc = requests.get(f"{API_BASE}/dataservice/device/tloc?deviceId={system_ip}").json().get("data", [])
-            approute = requests.post(f"{API_BASE}/dataservice/statistics/approute").json().get("data", [])
-            qos = requests.post(f"{API_BASE}/dataservice/statistics/qos/aggregation").json().get("data", [])
-            vsmart = requests.get(f"{API_BASE}/dataservice/template/policy/vsmart").json().get("data", [])
-            vsmart_active = vsmart[0] if vsmart else {}
+            # D. The Observer: Poll the resulting corrupted telemetry
+            tloc = requests.get(f"{API_BASE}/dataservice/device/tloc?deviceId={system_ip}").text
+            approute = requests.post(f"{API_BASE}/dataservice/statistics/approute").text
+            qos = requests.post(f"{API_BASE}/dataservice/statistics/qos/aggregation").text
+            vsmart = requests.get(f"{API_BASE}/dataservice/template/policy/vsmart").text
 
-            # C. Build Tensor List and Save
-            vector = builder.construct_tensor_list(approute, tloc, qos, vsmart_active)
-            writer.writerow(vector + [label])
+            # E. Build Tensor via the Official Pipeline and Save
+            # .tolist() instantly converts the PyTorch tensor to a flat Python array
+            state_tensor = builder.construct_tensor(approute, tloc, qos, vsmart)
+            vector_list = state_tensor.tolist() 
             
-            if (i + 1) % 100 == 0:
+            writer.writerow(vector_list + [target_class])
+            
+            if (i + 1) % 300 == 0:
                 print(f"Harvested {i + 1} / {SAMPLES_TO_GENERATE} records...")
 
-    print(f"[SYSTEM] Dataset saved to {DATASET_FILE}")
+    print(f"\n[SYSTEM] Success. High-variance dataset saved to {DATASET_FILE}")
 
 if __name__ == "__main__":
     run_chaos_harvest()
