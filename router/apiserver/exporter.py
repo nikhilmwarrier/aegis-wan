@@ -6,15 +6,21 @@ from prometheus_client import start_http_server, Gauge
 # 1. DEFINE PROMETHEUS METRICS
 # ==========================================
 
-# App-Route Metrics (The original block)
+# Block A: App-Route Metrics
 LATENCY = Gauge('sdwan_latency_ms', 'Link latency in ms', ['vdevice', 'color'])
 LOSS = Gauge('sdwan_loss_percent', 'Link packet loss percentage', ['vdevice', 'color'])
 JITTER = Gauge('sdwan_jitter_ms', 'Link jitter in ms', ['vdevice', 'color'])
 VQOE = Gauge('sdwan_vqoe_score', 'Video Quality of Experience score', ['vdevice', 'color'])
 
-# NEW: QoS Aggregation Metrics
+# Block B: QoS Aggregation Metrics
 QOS_DROPS = Gauge('sdwan_qos_drop_kbps', 'Drops in kbps per queue', ['vdevice', 'interface', 'queue_name'])
 QOS_QUEUED = Gauge('sdwan_qos_queued_pkts', 'Number of packets queued', ['vdevice', 'interface', 'queue_name'])
+
+# Block C: NEW Interface Aggregation Metrics
+RX_KBPS = Gauge('sdwan_interface_rx_kbps', 'Receive bandwidth in kbps', ['vdevice', 'interface'])
+TX_KBPS = Gauge('sdwan_interface_tx_kbps', 'Transmit bandwidth in kbps', ['vdevice', 'interface'])
+RX_DROPS = Gauge('sdwan_interface_rx_drops', 'Hardware receive drops', ['vdevice', 'interface'])
+TX_DROPS = Gauge('sdwan_interface_tx_drops', 'Hardware transmit drops', ['vdevice', 'interface'])
 
 
 # ==========================================
@@ -22,6 +28,7 @@ QOS_QUEUED = Gauge('sdwan_qos_queued_pkts', 'Number of packets queued', ['vdevic
 # ==========================================
 APPROUTE_API_URL = "http://127.0.0.1:8000/dataservice/statistics/approute" 
 QOS_API_URL = "http://127.0.0.1:8000/dataservice/statistics/qos/aggregation"
+INTERFACE_API_URL = "http://127.0.0.1:8000/dataservice/statistics/interface/aggregation"
 
 
 # ==========================================
@@ -45,7 +52,7 @@ def fetch_and_update_metrics():
     except Exception as e:
         print(f"Failed to fetch App-Route metrics: {e}")
 
-    # --- Block B: NEW QoS Aggregation Telemetry ---
+    # --- Block B: QoS Aggregation Telemetry ---
     try:
         qos_response = requests.post(QOS_API_URL, timeout=5)
         qos_data = qos_response.json().get("data", [])
@@ -55,12 +62,29 @@ def fetch_and_update_metrics():
             interface = item["interface"]
             queue = item["queue_name"]
             
-            # Set the values using the new labels so Prometheus can differentiate Queue0 from Queue3
             QOS_DROPS.labels(vdevice=device, interface=interface, queue_name=queue).set(item["drop_in_kbps"])
             QOS_QUEUED.labels(vdevice=device, interface=interface, queue_name=queue).set(item["queued_pkts"])
             
     except Exception as e:
         print(f"Failed to fetch QoS metrics: {e}")
+
+    # --- Block C: NEW Interface Aggregation Telemetry ---
+    try:
+        int_response = requests.post(INTERFACE_API_URL, timeout=5)
+        int_data = int_response.json().get("data", [])
+        
+        for item in int_data:
+            device = item["vdevice-name"]
+            interface = item["interface"]
+            
+            # Set the values using the new interface labels
+            RX_KBPS.labels(vdevice=device, interface=interface).set(item["rx_kbps"])
+            TX_KBPS.labels(vdevice=device, interface=interface).set(item["tx_kbps"])
+            RX_DROPS.labels(vdevice=device, interface=interface).set(item["rx_drops"])
+            TX_DROPS.labels(vdevice=device, interface=interface).set(item["tx_drops"])
+            
+    except Exception as e:
+        print(f"Failed to fetch Interface metrics: {e}")
 
 
 # ==========================================
