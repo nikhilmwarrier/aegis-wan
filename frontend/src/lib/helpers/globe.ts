@@ -1,11 +1,12 @@
 // --- Types ---
 export interface VesselData {
-  name?: string;
+  name: string;
   pos: [number, number];
   path: [number, number][];
 }
 
 export interface VisualVessel {
+  id: string;
   currentPos: [number, number];
   targetPos: [number, number];
 }
