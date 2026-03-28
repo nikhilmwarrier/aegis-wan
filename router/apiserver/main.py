@@ -131,8 +131,18 @@ def get_interface():
 
 @app.route('/dataservice/statistics/approute', methods=['POST'])
 def post_approute():
+    # BUG-2 FIX: Accept optional deviceId in the request body to scope telemetry
+    # to a single vessel. Without this, a multi-vessel VESSEL_DB returns 2×N rows
+    # and StateBuilder's [:2] slice silently discards all but the first vessel —
+    # correct only by coincidence of dict insertion order. Filtering here makes
+    # the contract explicit and safe regardless of fleet size.
+    body = request.get_json(silent=True) or {}
+    device_filter = body.get("deviceId")
+
     data = []
     for sys_ip, vessel in VESSEL_DB.items():
+        if device_filter and sys_ip != device_filter:
+            continue
         for link_name, t in vessel["transports"].items():
             if t["oper_status"] == "down":
                 # Dead link — emit zeroed telemetry so the model learns that a
@@ -208,9 +218,18 @@ def post_qos_aggregation():
       when the active transport is carrying Video-class traffic (the primary
       DSCP 46 flow per §4), the MLP can observe its queue behaviour and
       distinguish STABLE (low drops) from DEGRADING/FAILING (high drops).
+
+    BUG-2 FIX: Accept optional deviceId in the request body to scope rows
+      to a single vessel, matching the fix applied to post_approute.
     """
+    # BUG-2 FIX: filter to the requesting vessel only
+    body = request.get_json(silent=True) or {}
+    device_filter = body.get("deviceId")
+
     data = []
     for sys_ip, vessel in VESSEL_DB.items():
+        if device_filter and sys_ip != device_filter:
+            continue
         for link_name, t in vessel["transports"].items():
             if t["oper_status"] == "down":
                 # Dead link — one zeroed row per transport.

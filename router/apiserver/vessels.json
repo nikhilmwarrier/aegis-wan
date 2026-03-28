@@ -10,36 +10,66 @@
       },
       "control_plane": {
         "active_policy_name": "Aegis-Vessel-Routing",
-        "preferred_color": "public-internet",
+        "preferred_color": "cellular",
         "bfd_status": "up"
       },
       "transports": {
         "5G": {
-          "sdwan_color": "public-internet",
+          "sdwan_color": "cellular",
           "physical_interface": "Cellular0/1/0",
           "public_ip": "100.64.1.5",
           "mtu": 1500,
           "oper_status": "up",
           "health_percentage": 100,
-          "baselines": {"base_latency_ms": 45, "base_jitter_ms": 5, "base_loss_percent": 0.0, "max_rx_kbps": 50000, "max_tx_kbps": 25000},
-          "accumulated_stats": {"total_rx_drops": 1204, "total_tx_drops": 340},
+          "baselines": {
+            "base_latency_ms": 45,
+            "base_jitter_ms": 5,
+            "base_loss_percent": 0,
+            "max_rx_kbps": 50000,
+            "max_tx_kbps": 25000
+          },
+          "accumulated_stats": {
+            "total_rx_drops": 1204,
+            "total_tx_drops": 340
+          },
           "qos_queues": {
-            "Queue0": {"traffic_class": "Voice/Telemetry", "dscp": 46},
-            "Queue3": {"traffic_class": "Bulk/General", "dscp": 0}
+            "Queue0": {
+              "traffic_class": "Voice/Telemetry",
+              "dscp": 46
+            },
+            "Queue3": {
+              "traffic_class": "Bulk/General",
+              "dscp": 0
+            }
           }
         },
         "Satellite": {
-          "sdwan_color": "mpls",
+          "sdwan_color": "biz-internet",
           "physical_interface": "GigabitEthernet0/1",
           "public_ip": "203.0.113.10",
           "mtu": 1420,
           "oper_status": "up",
           "health_percentage": 100,
-          "baselines": {"base_latency_ms": 650, "base_jitter_ms": 25, "base_loss_percent": 0.0, "max_rx_kbps": 10000, "max_tx_kbps": 2000},
-          "accumulated_stats": {"total_rx_drops": 560, "total_tx_drops": 110},
+          "baselines": {
+            "base_latency_ms": 650,
+            "base_jitter_ms": 25,
+            "base_loss_percent": 0,
+            "max_rx_kbps": 10000,
+            "max_tx_kbps": 2000
+          },
+          "accumulated_stats": {
+            "total_rx_drops": 560,
+            "total_tx_drops": 110
+          },
           "qos_queues": {
-            "Queue0": {"traffic_class": "Voice/Telemetry", "dscp": 46},
-            "Queue3": {"traffic_class": "Bulk/General", "dscp": 0}
+            "Queue0": {
+              "traffic_class": "Voice/Telemetry",
+              "dscp": 46
+            },
+            "Queue3": {
+              "traffic_class": "Bulk/General",
+              "dscp": 0
+            }
           }
         }
       }
@@ -54,36 +84,66 @@
       },
       "control_plane": {
         "active_policy_name": "Aegis-Vessel-Routing",
-        "preferred_color": "public-internet",
+        "preferred_color": "cellular",
         "bfd_status": "up"
       },
       "transports": {
         "5G": {
-          "sdwan_color": "public-internet",
+          "sdwan_color": "cellular",
           "physical_interface": "Cellular0/1/0",
           "public_ip": "100.64.2.15",
           "mtu": 1500,
           "oper_status": "up",
           "health_percentage": 100,
-          "baselines": {"base_latency_ms": 50, "base_jitter_ms": 6, "base_loss_percent": 0.0, "max_rx_kbps": 48000, "max_tx_kbps": 24000},
-          "accumulated_stats": {"total_rx_drops": 210, "total_tx_drops": 85},
+          "baselines": {
+            "base_latency_ms": 50,
+            "base_jitter_ms": 6,
+            "base_loss_percent": 0,
+            "max_rx_kbps": 48000,
+            "max_tx_kbps": 24000
+          },
+          "accumulated_stats": {
+            "total_rx_drops": 210,
+            "total_tx_drops": 85
+          },
           "qos_queues": {
-            "Queue0": {"traffic_class": "Voice/Telemetry", "dscp": 46},
-            "Queue3": {"traffic_class": "Bulk/General", "dscp": 0}
+            "Queue0": {
+              "traffic_class": "Voice/Telemetry",
+              "dscp": 46
+            },
+            "Queue3": {
+              "traffic_class": "Bulk/General",
+              "dscp": 0
+            }
           }
         },
         "Satellite": {
-          "sdwan_color": "mpls",
+          "sdwan_color": "biz-internet",
           "physical_interface": "GigabitEthernet0/1",
           "public_ip": "203.0.113.20",
           "mtu": 1420,
           "oper_status": "up",
           "health_percentage": 100,
-          "baselines": {"base_latency_ms": 680, "base_jitter_ms": 30, "base_loss_percent": 0.0, "max_rx_kbps": 9000, "max_tx_kbps": 1800},
-          "accumulated_stats": {"total_rx_drops": 105, "total_tx_drops": 40},
+          "baselines": {
+            "base_latency_ms": 680,
+            "base_jitter_ms": 30,
+            "base_loss_percent": 0,
+            "max_rx_kbps": 9000,
+            "max_tx_kbps": 1800
+          },
+          "accumulated_stats": {
+            "total_rx_drops": 105,
+            "total_tx_drops": 40
+          },
           "qos_queues": {
-            "Queue0": {"traffic_class": "Voice/Telemetry", "dscp": 46},
-            "Queue3": {"traffic_class": "Bulk/General", "dscp": 0}
+            "Queue0": {
+              "traffic_class": "Voice/Telemetry",
+              "dscp": 46
+            },
+            "Queue3": {
+              "traffic_class": "Bulk/General",
+              "dscp": 0
+            }
           }
         }
       }
@@ -93,18 +153,18 @@
     {
       "policyId": "policy-001",
       "policyName": "Aegis-Vessel-Routing",
-      "policyDescription": "Default policy: Prefers 5G (public-internet) for all traffic",
+      "policyDescription": "Default policy: Prefers 5G (cellular) for all traffic",
       "policyType": "app-route",
       "isPolicyActivated": true,
-      "preferredColor": "public-internet"
+      "preferredColor": "cellular"
     },
     {
       "policyId": "policy-002",
       "policyName": "Aegis-Failover-Routing",
-      "policyDescription": "Emergency policy: Forces traffic to Satellite (mpls)",
+      "policyDescription": "Emergency policy: Forces traffic to Satellite (biz-internet)",
       "policyType": "app-route",
       "isPolicyActivated": false,
-      "preferredColor": "mpls"
+      "preferredColor": "biz-internet"
     }
   ]
 }

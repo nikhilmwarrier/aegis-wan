@@ -50,7 +50,7 @@ REQUEST_TIMEOUT = (5, 10)
 # 100% consistent with live inference. The mapping logic
 # (biz-internet → Satellite, cellular → 5G) is preserved exactly.
 
-def _resolve_active_link_from_vsmart(vsmart_data: list) -> str:
+def _resolve_active_link_from_vsmart(vsmart_data: list):
     """
     Derives the active physical link name from the already-polled vsmart
     policy list. Mirrors features 22-24 (active color one-hot) of the
@@ -58,6 +58,12 @@ def _resolve_active_link_from_vsmart(vsmart_data: list) -> str:
 
     Expects the bare data list (i.e. the value of response["data"]),
     NOT the full {"data": [...]} response dict.
+
+    Returns "Satellite", "5G", or None.
+    None signals the caller to skip the row entirely rather than guess —
+    a random fallback would silently inject chaos into the wrong link and
+    produce a mislabelled training row (label based on active_health but
+    features reflecting backup_health instead).
     """
     active_policy = next((p for p in vsmart_data if p.get("isPolicyActivated")), None)
     if active_policy:
@@ -66,7 +72,7 @@ def _resolve_active_link_from_vsmart(vsmart_data: list) -> str:
             return "Satellite"
         elif color == "cellular":
             return "5G"
-    return random.choice(["Satellite", "5G"])  # Fallback for edge cases only
+    return None  # Unresolvable — caller must skip row, not guess
 
 
 # ==========================================
@@ -136,6 +142,9 @@ def run_chaos_harvest():
                 pre_vsmart_data = pre_vsmart_resp.json().get("data", [])
 
                 active_link = _resolve_active_link_from_vsmart(pre_vsmart_data)
+                if active_link is None:
+                    print(f"[WARN] Could not resolve active link at attempt {i} — no activated policy with known color. Skipping row.")
+                    continue  # written_count NOT incremented — class balance preserved
                 backup_link = "5G" if active_link == "Satellite" else "Satellite"
 
                 # C. Inject Chaos into the Router
@@ -163,12 +172,14 @@ def run_chaos_harvest():
 
                 approute_resp = requests.post(
                     f"{API_BASE}/dataservice/statistics/approute",
+                    json={"deviceId": system_ip},
                     timeout=REQUEST_TIMEOUT
                 )
                 approute_resp.raise_for_status()
 
                 qos_resp = requests.post(
                     f"{API_BASE}/dataservice/statistics/qos/aggregation",
+                    json={"deviceId": system_ip},
                     timeout=REQUEST_TIMEOUT
                 )
                 qos_resp.raise_for_status()
