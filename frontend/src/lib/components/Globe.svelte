@@ -4,13 +4,13 @@
     import {
         smoothRoute,
         getGroundedArcs,
-        type VesselData,
+        type VesselGPSData,
         type VisualVessel,
     } from "../helpers/globe";
     import { store } from "../store.svelte";
 
     // --- Props ---
-    let { vessels = [] }: { vessels: VesselData[] } = $props();
+    let { vesselsGPS = [] }: { vesselsGPS: VesselGPSData[] } = $props();
 
     // --- UI State (Reactive) ---
     let isPaused = $state(false);
@@ -19,7 +19,7 @@
         name.replace(/[^a-zA-Z0-9-]/g, "-").toLowerCase();
 
     let htmlMarkers = $derived(
-        vessels.map((v) => ({
+        vesselsGPS.map((v) => ({
             id: getSafeId(v.name),
             name: v.name,
         })),
@@ -76,7 +76,7 @@
 
     // --- Sync Props to Animation State ---
     $effect(() => {
-        vessels.forEach((vessel, i) => {
+        vesselsGPS.forEach((vessel, i) => {
             const safeId = getSafeId(vessel.name);
 
             if (!animVessels[i]) {
@@ -91,11 +91,11 @@
             }
         });
 
-        if (animVessels.length > vessels.length) {
-            animVessels.length = vessels.length;
+        if (animVessels.length > vesselsGPS.length) {
+            animVessels.length = vesselsGPS.length;
         }
 
-        cachedArcs = vessels.flatMap((v) =>
+        cachedArcs = vesselsGPS.flatMap((v) =>
             getGroundedArcs(smoothRoute(v.path, 4)),
         );
     });

@@ -2,28 +2,48 @@
     import { onMount, onDestroy } from "svelte";
     import Globe from "./lib/components/Globe.svelte";
     import Logo from "./assets/logo.svg";
-    import type { VesselData } from "./lib/helpers/globe";
+    import type { VesselGPSData } from "./lib/helpers/globe";
     import { store } from "./lib/store.svelte";
+    import type { SimOverview } from "./lib/types";
 
-    let vessels: VesselData[] = [];
+    let vesselsGPS = $state<VesselGPSData[]>([]);
     let intervalId: ReturnType<typeof setInterval>;
 
     async function updateGlobe() {
         try {
             const response = await fetch("http://127.0.0.1:8001/vessels");
-            const data = (await response.json()) as VesselData[];
+            const data = (await response.json()) as VesselGPSData[];
 
-            vessels = data;
+            vesselsGPS = data;
         } catch (err) {
             console.error(err);
         }
     }
+
+    let simOverview = $state<SimOverview>({});
+    let simOverviewInterval: ReturnType<typeof setInterval>;
+
+    async function updateSimOverview() {
+        try {
+            const response = await fetch("http://127.0.0.1:8000/sim/overview");
+            const data = (await response.json()) as SimOverview;
+
+            simOverview = data;
+
+            console.log(simOverview);
+        } catch (err) {
+            console.error(err);
+        }
+    }
+
     onMount(() => {
         intervalId = setInterval(updateGlobe, 2000);
+        simOverviewInterval = setInterval(updateSimOverview, 2000);
     });
 
     onDestroy(() => {
         if (intervalId) clearInterval(intervalId);
+        if (simOverviewInterval) clearInterval(simOverviewInterval);
     });
 </script>
 
@@ -37,22 +57,52 @@
     class="max-w-7xl mx-auto flex items-center justify-center gap-6 p-4 w-full"
 >
     <div class="margin-auto w-fit flex-1 flex items-center justify-center">
-        <Globe {vessels} />
+        <Globe {vesselsGPS} />
     </div>
     <div
         class="h-full flex-1 prose rounded-2xl border p-4 bg-[#181b1f] transition-all"
     >
         {#if store.selectedVesselId}
-            <div class="contents" class:invisible={!store.selectedVesselId}>
-                <h2 class="text-primary">
-                    {vessels.find((v) => v.id === store.selectedVesselId)?.name}
-                </h2>
-                <ul class="text-primary">
-                    <li>Status 1</li>
-                    <li>Status 2</li>
-                    <li>Status 3</li>
-                </ul>
-            </div>
+            {@const name = vesselsGPS.find(
+                (v) => v.id === store.selectedVesselId,
+            )?.name}
+            {#if name}
+                <div class="contents" class:invisible={!store.selectedVesselId}>
+                    <h2 class="text-primary">
+                        {name}
+                    </h2>
+                    {#each Object.keys(simOverview[name].links) as linkName}
+                        {@const link = simOverview[name].links[linkName]}
+                        <div>
+                            <h3
+                                class="text-foreground inline-flex items-center gap-3"
+                            >
+                                {linkName}
+                                <span
+                                    class="text-xs px-3 py-1 bg-green-500/10 border-green-500 border rounded-full"
+                                    class:hidden={!(
+                                        linkName === "5G" &&
+                                        simOverview[name].active_color ===
+                                            "cellular"
+                                    ) &&
+                                        !(
+                                            linkName === "Satellite" &&
+                                            simOverview[name].active_color ===
+                                                "satellite"
+                                        )}
+                                >
+                                    Active
+                                </span>
+                            </h3>
+                            <p>
+                                Health: {link.health}
+                                <br />
+                                Metrics: {link.live_metrics}
+                            </p>
+                        </div>
+                    {/each}
+                </div>
+            {/if}
         {/if}
         <!-- <iframe
             src="http://localhost:3000/d-solo/adzt4q6/router?orgId=1&from=1774691261980&to=1774691561980&timezone=browser&refresh=5s&panelId=panel-2&__feature.dashboardScene=true"
@@ -79,6 +129,15 @@
         background-clip: text;
         -webkit-text-fill-color: transparent;
         color: #fff;
+    }
+
+    h2,
+    h3 {
+        margin: 0;
+    }
+
+    h2 {
+        margin-bottom: 1rem;
     }
 
     .invisible {

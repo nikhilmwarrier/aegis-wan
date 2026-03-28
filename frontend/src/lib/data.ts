@@ -1,6 +1,6 @@
-import type { VesselData } from "./helpers/globe";
+import type { VesselGPSData } from "./helpers/globe";
 
-export const sampleVessels: VesselData[] = [
+export const sampleVessels: VesselGPSData[] = [
   {
     id: "ever-given",
     name: "Ever Given",

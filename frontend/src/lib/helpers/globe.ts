@@ -1,5 +1,5 @@
 // --- Types ---
-export interface VesselData {
+export interface VesselGPSData {
   id: string;
   name: string;
   pos: [number, number];
