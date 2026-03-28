@@ -2,6 +2,7 @@ import requests
 import csv
 import random
 import time
+import json
 
 # Import the exact StateBuilder used in the Edge Agent (Guarantees 100% Parity)
 from statebuilder import StateBuilder
@@ -101,9 +102,6 @@ def run_chaos_harvest():
 
         while written_count < SAMPLES_TO_GENERATE:
             # GAP-1 FIX: Abort if total attempts exceed the safety ceiling.
-            # This only triggers if Flask is permanently unavailable — a healthy
-            # run with 3,000 samples and occasional transient errors will never
-            # approach MAX_ATTEMPTS (30,000).
             if i >= MAX_ATTEMPTS:
                 print(
                     f"[FATAL] Reached MAX_ATTEMPTS ({MAX_ATTEMPTS}) with only "
@@ -132,7 +130,7 @@ def run_chaos_harvest():
                 #    it is NOT passed to construct_tensor().
                 pre_vsmart_resp = requests.get(
                     f"{API_BASE}/dataservice/template/policy/vsmart",
-                    timeout=REQUEST_TIMEOUT  # GAP-5 FIX
+                    timeout=REQUEST_TIMEOUT
                 )
                 pre_vsmart_resp.raise_for_status()
                 pre_vsmart_data = pre_vsmart_resp.json().get("data", [])
@@ -144,60 +142,72 @@ def run_chaos_harvest():
                 r1 = requests.post(
                     f"{API_BASE}/sim/control/health/{system_ip}/{active_link}",
                     json={"health": active_health},
-                    timeout=REQUEST_TIMEOUT  # GAP-5 FIX
+                    timeout=REQUEST_TIMEOUT
                 )
                 r1.raise_for_status()
 
                 r2 = requests.post(
                     f"{API_BASE}/sim/control/health/{system_ip}/{backup_link}",
                     json={"health": backup_health},
-                    timeout=REQUEST_TIMEOUT  # GAP-5 FIX
+                    timeout=REQUEST_TIMEOUT
                 )
                 r2.raise_for_status()
 
                 # D. Poll ALL telemetry POST-injection so the entire feature space
                 #    reflects the same injected network state.
-                #
-                #    Argument shape contract for construct_tensor():
-                #      approute_json  — full {"data": [...]} response dict
-                #      tloc_json      — full {"header":..., "data": [...]} response dict
-                #      qos_json       — full {"data": [...]} response dict
-                #      vsmart_json    — full {"data": [...]} response dict
-                #    All four are passed as the complete .json() object so
-                #    StateBuilder receives a consistent, uniformly-wrapped input.
                 tloc_resp = requests.get(
                     f"{API_BASE}/dataservice/device/tloc?deviceId={system_ip}",
-                    timeout=REQUEST_TIMEOUT  # GAP-5 FIX
+                    timeout=REQUEST_TIMEOUT
                 )
                 tloc_resp.raise_for_status()
-                tloc_json = tloc_resp.json()
 
                 approute_resp = requests.post(
                     f"{API_BASE}/dataservice/statistics/approute",
-                    timeout=REQUEST_TIMEOUT  # GAP-5 FIX
+                    timeout=REQUEST_TIMEOUT
                 )
                 approute_resp.raise_for_status()
-                approute_json = approute_resp.json()
 
                 qos_resp = requests.post(
                     f"{API_BASE}/dataservice/statistics/qos/aggregation",
-                    timeout=REQUEST_TIMEOUT  # GAP-5 FIX
+                    timeout=REQUEST_TIMEOUT
                 )
                 qos_resp.raise_for_status()
-                qos_json = qos_resp.json()
 
                 # vsmart polled POST-injection so features 21-24 match the
                 # injected world, not the pre-injection policy snapshot.
                 vsmart_resp = requests.get(
                     f"{API_BASE}/dataservice/template/policy/vsmart",
-                    timeout=REQUEST_TIMEOUT  # GAP-5 FIX
+                    timeout=REQUEST_TIMEOUT
                 )
                 vsmart_resp.raise_for_status()
-                vsmart_json = vsmart_resp.json()  # Full dict, NOT .get("data", [])
 
-                # E. Build Tensor via the Official Pipeline and Save
+                # E. Serialise to JSON strings before passing to StateBuilder.
+                #
+                # BUG-E FIX (CRITICAL): StateBuilder.construct_tensor() calls
+                # json.loads() on all four arguments, expecting raw JSON strings.
+                # The previous code passed resp.json() directly — a Python dict.
+                # json.loads() raises TypeError when given a dict, which the
+                # except block catches and handles by zeroing out ALL four data
+                # sources. Every tensor in the entire 3,000-row dataset was
+                # therefore built from default sentinel values only:
+                #   f1-6:  0.5  (midpoint "unknown" — no live approute data)
+                #   f7-8:  0.0  ("down" — no live TLOC data)
+                #   f9-12: 0.0  (no QoS scalars)
+                #   f13-20:[0,0,0,1, 0,0,0,1]  (constant Default one-hot)
+                #   f21:   0.0  (no policy active)
+                #   f22-24:[0,0,1]  (default color)
+                # Labels were correctly assigned (0/1/2) but features were
+                # constant noise. The MLP could not have learned anything from
+                # this data regardless of architecture or training duration.
+                #
+                # Fix: wrap each resp.json() in json.dumps() to produce the
+                # JSON string that StateBuilder's json.loads() call expects.
+                # This is a one-line change per argument with zero runtime cost.
                 state_tensor = builder.construct_tensor(
-                    approute_json, tloc_json, qos_json, vsmart_json
+                    json.dumps(approute_resp.json()),
+                    json.dumps(tloc_resp.json()),
+                    json.dumps(qos_resp.json()),
+                    json.dumps(vsmart_resp.json()),
                 )
                 vector_list = state_tensor.flatten().tolist()
 
@@ -209,36 +219,22 @@ def run_chaos_harvest():
                 written_count += 1  # Only increment on a confirmed clean write
 
                 # GAP-2 FIX: Flush write buffer at every progress milestone.
-                # Bounds KeyboardInterrupt data loss to at most FLUSH_INTERVAL rows.
                 if written_count % FLUSH_INTERVAL == 0:
                     f.flush()
                     print(f"Harvested {written_count} / {SAMPLES_TO_GENERATE} records...")
 
-            # GAP-4 FIX: Broaden the exception catch beyond HTTPError.
-            #
-            # Previous code only caught requests.HTTPError (4xx/5xx responses).
-            # If Flask crashes mid-run, requests raises ConnectionError (port
-            # refused), not HTTPError — this was an uncaught exception that
-            # terminated the entire process with no [FATAL] diagnostic and
-            # bypassed the MAX_ATTEMPTS safety machinery entirely.
-            #
-            # requests.Timeout is now also caught explicitly: without timeout=
-            # arguments on every call (GAP-5), a hung Flask would block forever
-            # on a single request; with timeouts set, Timeout becomes the error
-            # class raised and must be handled here to enable graceful retry.
-            #
-            # All three exception types receive the same treatment: log, backoff,
-            # skip the row (written_count NOT incremented, class balance preserved),
-            # and let MAX_ATTEMPTS decide when to give up.
+            # GAP-4 FIX: Catch all three request failure modes.
+            # HTTPError   — 4xx/5xx HTTP response
+            # ConnectionError — Flask crashed / port refused
+            # Timeout     — Flask hung, request exceeded REQUEST_TIMEOUT
+            # All three: log, backoff, skip row, let MAX_ATTEMPTS decide when to abort.
             except (requests.HTTPError, requests.ConnectionError, requests.Timeout) as e:
                 error_type = type(e).__name__
                 print(f"[WARN] {error_type} at attempt {i}: {e} — skipping row.")
-                # GAP-3 FIX: Brief backoff to avoid hammering a recovering Flask.
                 time.sleep(RETRY_BACKOFF_SECONDS)
                 continue  # written_count NOT incremented
 
-        # Final flush: guarantees the last partial batch is committed to disk
-        # even if written_count never hit a FLUSH_INTERVAL boundary on exit.
+        # Final flush: commit any rows written since the last FLUSH_INTERVAL boundary.
         f.flush()
 
     if written_count == SAMPLES_TO_GENERATE:
