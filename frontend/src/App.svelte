@@ -55,7 +55,7 @@
             </div>
         {/if}
         <iframe
-            src="http://localhost:3000/d-solo/adzt4q6/router?orgId=1&timezone=browser&refresh=5s&panelId=panel-1&__feature.dashboardScene=true"
+            src="http://localhost:3000/d-solo/adzt4q6/router?orgId=1&from=1774691261980&to=1774691561980&timezone=browser&refresh=5s&panelId=panel-2&__feature.dashboardScene=true"
             width="500"
             height="400"
             frameborder="0"
