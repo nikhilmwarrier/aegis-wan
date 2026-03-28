@@ -1,5 +1,6 @@
 // --- Types ---
 export interface VesselData {
+  id: string;
   name: string;
   pos: [number, number];
   path: [number, number][];

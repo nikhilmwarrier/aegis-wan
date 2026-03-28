@@ -3,13 +3,14 @@
     import Globe from "./lib/components/Globe.svelte";
     import Logo from "./assets/logo.svg";
     import type { VesselData } from "./lib/helpers/globe";
+    import { store } from "./lib/store.svelte";
 
     let vessels: VesselData[] = [];
     let intervalId: ReturnType<typeof setInterval>;
 
     async function updateGlobe() {
         try {
-            const response = await fetch("http://127.0.0.1:8000/vessels");
+            const response = await fetch("http://127.0.0.1:8001/vessels");
             const data = (await response.json()) as VesselData[];
 
             vessels = data;
@@ -35,24 +36,31 @@
 <section
     class="max-w-7xl mx-auto flex items-center justify-center gap-6 p-4 w-full"
 >
-    <div class="margin-auto w-fit flex-1">
+    <div class="margin-auto w-fit flex-1 flex items-center justify-center">
         <Globe {vessels} />
     </div>
-    <div class="h-full flex-1 prose rounded-2xl border p-4 bg-[#181b1f]">
-        <h2 class="text-primary">Current Statistics</h2>
-        <ul class="text-primary">
-            <li>Status 1</li>
-            <li>Status 2</li>
-            <li>Status 3</li>
-        </ul>
-
-        <!-- <iframe
-            src="https://play.grafana.org/d-solo/000000109/the-four-golden-signals?orgId=1&from=1774621694634&to=1774643294634&timezone=browser&panelId=panel-1&__feature.dashboardScene=true"
+    <div
+        class="h-full flex-1 prose rounded-2xl border p-4 bg-[#181b1f] transition-all"
+    >
+        {#if store.selectedVesselId}
+            <div class="contents" class:invisible={!store.selectedVesselId}>
+                <h2 class="text-primary">
+                    {vessels.find((v) => v.id === store.selectedVesselId)?.name}
+                </h2>
+                <ul class="text-primary">
+                    <li>Status 1</li>
+                    <li>Status 2</li>
+                    <li>Status 3</li>
+                </ul>
+            </div>
+        {/if}
+        <iframe
+            src="http://localhost:3000/d-solo/adzt4q6/router?orgId=1&timezone=browser&refresh=5s&panelId=panel-1&__feature.dashboardScene=true"
             width="500"
             height="400"
             frameborder="0"
-            title="grafana"
-        ></iframe> -->
+            title="Jitter"
+        ></iframe>
     </div>
 </section>
 
@@ -71,5 +79,9 @@
         background-clip: text;
         -webkit-text-fill-color: transparent;
         color: #fff;
+    }
+
+    .invisible {
+        opacity: 0;
     }
 </style>

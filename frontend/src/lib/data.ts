@@ -2,9 +2,8 @@ import type { VesselData } from "./helpers/globe";
 
 export const sampleVessels: VesselData[] = [
   {
-    name: "Ever Given", // The famous Evergreen mega-ship
-    // Route: Asia to Europe (via Suez Canal)
-    // Pos: Currently transiting the Red Sea approaching the Suez
+    id: "ever-given",
+    name: "Ever Given",
     pos: [20.0, 39.0],
     path: [
       [1.27, 103.54], // Port of Tanjung Pelepas, Malaysia
@@ -20,9 +19,8 @@ export const sampleVessels: VesselData[] = [
     ],
   },
   {
-    name: "HMM Algeciras", // One of the world's largest container ships
-    // Route: Trans-Pacific (Asia to US West Coast)
-    // Pos: Mid-journey in the North Pacific
+    id: "hmm-algeciras",
+    name: "HMM Algeciras",
     pos: [45.0, 170.0],
     path: [
       [35.1, 129.0], // Port of Busan, South Korea
@@ -33,9 +31,8 @@ export const sampleVessels: VesselData[] = [
     ],
   },
   {
-    name: "Madrid Maersk", // Triple-E Class Container Ship
-    // Route: Trans-Atlantic (Europe to US East Coast)
-    // Pos: Mid-journey in the North Atlantic
+    id: "madrid-maersk",
+    name: "Madrid Maersk",
     pos: [45.0, -30.0],
     path: [
       [53.5, 8.5], // Port of Bremerhaven, Germany
@@ -46,9 +43,8 @@ export const sampleVessels: VesselData[] = [
     ],
   },
   {
-    name: "Mozah", // Q-Max class, the largest LNG carriers in the world
-    // Route: Qatar to India (Hormuz Route)
-    // Pos: Entering the Strait of Hormuz from the Persian Gulf
+    id: "mozah",
+    name: "Mozah",
     pos: [26.5, 54.5],
     path: [
       [25.9, 51.6], // Ras Laffan Industrial City, Qatar
