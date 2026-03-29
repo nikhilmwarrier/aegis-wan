@@ -45,10 +45,10 @@ import time
 import logging
 import signal
 import sys
-from typing import List, Set
+from typing import Dict, List, Set
 
 import httpx
-from prometheus_client import Gauge, start_http_server
+from prometheus_client import Counter, Gauge, start_http_server
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -56,7 +56,7 @@ from prometheus_client import Gauge, start_http_server
 SIDECAR_URL             = os.getenv("AEGIS_SIDECAR_URL", "http://localhost:8080").rstrip("/")
 VMANAGE_URL             = os.getenv("VMANAGE_URL", "http://localhost:8000").rstrip("/")
 DEVICES_RAW             = os.getenv("AEGIS_DEVICES", "")       # optional static override
-LOG_LIMIT               = int(os.getenv("AEGIS_LOG_LIMIT", "1"))
+LOG_LIMIT               = int(os.getenv("AEGIS_LOG_LIMIT", "10"))  # fetch recent window to catch switches between scrapes
 POLL_INTERVAL           = float(os.getenv("AEGIS_POLL_INTERVAL", "5"))
 REDISCOVERY_INTERVAL    = float(os.getenv("AEGIS_REDISCOVERY_INTERVAL", "60"))
 DISCOVERY_RETRIES       = int(os.getenv("AEGIS_DISCOVERY_RETRIES", "10"))
@@ -111,6 +111,16 @@ scrape_duration = Gauge(
     "Duration of the last sidecar scrape for this device in seconds",
     DEVICE_LABELS,
 )
+route_switches = Counter(
+    "aegis_route_switches_total",
+    "Total number of successful hysteresis-triggered route switches, by destination link",
+    LABELS,  # system_ip + link (the link switched TO)
+)
+
+# Per-device watermark: highest log 'step' already counted so we never
+# double-count a switch when the same rolling window is re-fetched.
+_seen_up_to: Dict[str, int] = {}
+
 
 # ---------------------------------------------------------------------------
 # Device discovery
@@ -220,6 +230,28 @@ def scrape_device(client: httpx.Client, system_ip: str) -> None:
         active_link.labels(system_ip=system_ip, link=link).set(
             1.0 if current_active == link else 0.0
         )
+
+
+    # --- Count new route switches -------------------------------------------
+    # Walk every log entry in the returned window and increment the counter
+    # only for steps we haven't seen before (watermark approach), so a switch
+    # is counted exactly once even if the same window is returned on the next
+    # scrape cycle. "Triggered switch to X" is the only string that represents
+    # a switch that was actually committed (errors use "ERROR:" prefix).
+    watermark = _seen_up_to.get(system_ip, 0)
+    new_watermark = watermark
+    for entry in logs:
+        step_num = entry.get("step", 0)
+        if step_num <= watermark:
+            continue
+        routing_update = entry.get("routing_update") or ""
+        if routing_update.startswith("Triggered switch to "):
+            dest_link = routing_update.removeprefix("Triggered switch to ").strip()
+            route_switches.labels(system_ip=system_ip, link=dest_link).inc()
+            log.info("%s: counted switch to '%s' (step=%d)", system_ip, dest_link, step_num)
+        if step_num > new_watermark:
+            new_watermark = step_num
+    _seen_up_to[system_ip] = new_watermark
 
     log.debug(
         "Scraped %s in %.3fs | active=%s | links=%s",
