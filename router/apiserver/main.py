@@ -90,7 +90,14 @@ def get_live_metrics(transport):
 
 @app.route('/dataservice/device', methods=['GET'])
 def get_device():
-    data = [v["identity"] for v in VESSEL_DB.values()]
+    # Include preferred_color from control_plane alongside identity fields so
+    # consumers can bootstrap their active-link state without a separate call.
+    # Real vManage includes reachability/policy color in the device list response.
+    data = []
+    for v in VESSEL_DB.values():
+        entry = dict(v["identity"])
+        entry["preferred_color"] = v["control_plane"].get("preferred_color", "")
+        data.append(entry)
     return jsonify({"data": data})
 
 @app.route('/dataservice/device/tloc', methods=['GET'])
@@ -328,28 +335,43 @@ def activate_policy(policy_id):
     if not target_policy:
         return jsonify({"error": {"message": "Policy not found"}}), 404
 
-    # BUG-B FIX: fallback was "mpls", which does not match any slot in the spec §3
-    # one-hot vocabulary for features 22-24: [biz-internet, cellular, default].
-    # Corrected to "default" — explicit alignment with the spec one-hot schema.
     new_color = target_policy.get("preferredColor", "default")
 
-    # Update global policy states (set target to true, all others to false)
-    for p in POLICY_LIST:
-        p["isPolicyActivated"] = (p["policyId"] == policy_id)
+    # Accept an optional deviceId in the request body to scope the policy push
+    # to a single vessel.  Without this, every activation was fleet-wide: when
+    # vessel A switched to 5G it overwrote all other vessels' control planes,
+    # and when vessel B then switched to Satellite it flipped everyone back —
+    # including vessel A, which now had split-brain (engine says 5G, vManage
+    # says Satellite).  Scoped pushes mean each vessel\s engine and vManage
+    # stay in sync independently.
+    body = request.get_json(silent=True) or {}
+    device_id = body.get("deviceId")
 
-    # Push the new policy/color down to all vessel control planes
-    for vessel in VESSEL_DB.values():
+    if device_id:
+        # Per-vessel push — only touch the one vessel that requested the switch.
+        if device_id not in VESSEL_DB:
+            return jsonify({"error": {"message": f"Device {device_id} not found"}}), 404
+        vessels_to_update = [VESSEL_DB[device_id]]
+    else:
+        # Fleet-wide push (legacy / manual operator use).
+        vessels_to_update = list(VESSEL_DB.values())
+        # Only mark the global policy as active for fleet-wide pushes.
+        for p in POLICY_LIST:
+            p["isPolicyActivated"] = (p["policyId"] == policy_id)
+
+    for vessel in vessels_to_update:
         vessel["control_plane"]["preferred_color"] = new_color
         vessel["control_plane"]["active_policy_name"] = target_policy["policyName"]
 
     task_id = f"push_action_{uuid.uuid4().hex[:8]}"
     TASKS[task_id] = "Success"
 
+    scope = f"device:{device_id}" if device_id else "fleet-wide"
     AUDIT_LOGS.append({
         "entry_time": int(time.time() * 1000),
         "user": "aegis-agent",
         "action": "Activate Centralized Policy",
-        "details": f"Policy {policy_id} applied. Preferred color switched to {new_color}",
+        "details": f"Policy {policy_id} applied ({scope}). Preferred color switched to {new_color}",
         "status": "Success"
     })
 
