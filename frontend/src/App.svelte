@@ -11,6 +11,7 @@
         type SwitchingSystemResponse,
         type LogEntry,
     } from "./lib/types";
+    import HoldButton from "./lib/components/HoldButton.svelte";
 
     const VMANAGE = "http://127.0.0.1:8000";
     const SIDECAR = "http://127.0.0.1:8080";
@@ -58,6 +59,12 @@
     // Only show entries that have a routing_update (actual switch events)
     let switchEvents = $derived(
         logsData?.logs.filter((l) => l.routing_update !== null).reverse() ?? [],
+    );
+
+    let latestLogEntry = $derived(
+        logsData?.logs && logsData.logs.length > 0
+            ? logsData.logs[logsData.logs.length - 1]
+            : null,
     );
 
     async function updateLogs() {
@@ -110,6 +117,17 @@
         debounceTimer5G = setTimeout(() => postHealth("5G", health5G), 300);
     }
 
+    $effect(() => {
+        clearTimeout(debounceTimer5G);
+        debounceTimer5G = setTimeout(() => postHealth("5G", health5G), 300);
+        console.log(health5G);
+    });
+
+    $effect(() => {
+        clearTimeout(debounceTimerSat);
+        debounceTimerSat = setTimeout(() => postHealth("5G", healthSat), 300);
+    });
+
     function onSatInput(e: Event) {
         healthSat = Number((e.target as HTMLInputElement).value);
         clearTimeout(debounceTimerSat);
@@ -122,14 +140,31 @@
     // Reset sliders when vessel changes
     $effect(() => {
         if (store.selectedVesselId) {
-            health5G = 100;
-            healthSat = 100;
+            const vesselName = vesselsGPS.find(
+                (v) => getSafeId(v.name) === store.selectedVesselId,
+            )?.name;
+
+            const links = vesselName
+                ? simOverview[vesselName]?.links
+                : undefined;
+
+            const newHealth5G = Number(links?.["5G"]?.health.slice(0, -1));
+            if (Number.isFinite(newHealth5G)) {
+                health5G = newHealth5G;
+            }
+
+            const newHealthSat = Number(
+                links?.["Satellite"]?.health.slice(0, -1),
+            );
+            if (Number.isFinite(newHealthSat)) {
+                healthSat = newHealthSat;
+            }
         }
     });
 
     // ── Lifecycle ─────────────────────────────────────────────────────
     onMount(async () => {
-        intervalId = setInterval(updateGlobe, 2000);
+        intervalId = setInterval(updateGlobe, 100);
         simOverviewInterval = setInterval(updateSimOverview, 2000);
         await fetchVesselDevices();
         logsInterval = setInterval(updateLogs, 2000);
@@ -168,6 +203,9 @@
             );
         return parts.join("  ·  ");
     }
+
+    let timer5GSlider;
+    let timerSatelliteSlider;
 </script>
 
 <nav class="w-full border-b border-white/8">
@@ -205,6 +243,7 @@
                                 linkName,
                                 simOverview[name].active_color,
                             )}
+                            {@const scores = latestLogEntry?.links[linkName]}
                             <div class="link-card" class:link-active={active}>
                                 <div class="link-header">
                                     <span class="link-name">{linkName}</span>
@@ -215,6 +254,22 @@
                                 <p class="link-metric">
                                     Health: <strong>{link.health}</strong>
                                 </p>
+                                {#if scores}
+                                    <p class="link-metric">
+                                        Score: <strong
+                                            >{scores.actual_vqoe.toFixed(
+                                                1,
+                                            )}</strong
+                                        >
+                                    </p>
+                                    <p class="link-metric">
+                                        Predicted: <strong
+                                            >{scores.predicted_vqoe.toFixed(
+                                                1,
+                                            )}</strong
+                                        >
+                                    </p>
+                                {/if}
                                 <p class="link-metric">{link.live_metrics}</p>
                             </div>
                         {/each}
@@ -233,15 +288,25 @@
                                 <span class="slider-link-name">5G</span>
                                 <span class="slider-value">{health5G}%</span>
                             </label>
-                            <input
-                                id="slider-5g"
-                                type="range"
-                                min="0"
-                                max="100"
-                                value={health5G}
-                                oninput={on5GInput}
-                                class="slider slider-5g"
-                            />
+                            <div
+                                class="w-full flex items-center justify-between gap-2"
+                            >
+                                <HoldButton
+                                    label="–"
+                                    bind:count={health5G}
+                                    decrement
+                                />
+                                <input
+                                    id="slider-5g"
+                                    type="range"
+                                    min="0"
+                                    max="100"
+                                    value={health5G}
+                                    oninput={on5GInput}
+                                    class="slider slider-5g"
+                                />
+                                <HoldButton label="+" bind:count={health5G} />
+                            </div>
                         </div>
 
                         <div class="slider-row">
@@ -249,15 +314,26 @@
                                 <span class="slider-link-name">Satellite</span>
                                 <span class="slider-value">{healthSat}%</span>
                             </label>
-                            <input
-                                id="slider-sat"
-                                type="range"
-                                min="0"
-                                max="100"
-                                value={healthSat}
-                                oninput={onSatInput}
-                                class="slider slider-sat"
-                            />
+
+                            <div
+                                class="w-full flex items-center justify-between gap-2"
+                            >
+                                <HoldButton
+                                    label="–"
+                                    bind:count={healthSat}
+                                    decrement
+                                />
+                                <input
+                                    id="slider-sat"
+                                    type="range"
+                                    min="0"
+                                    max="100"
+                                    value={healthSat}
+                                    oninput={onSatInput}
+                                    class="slider slider-sat"
+                                />
+                                <HoldButton label="+" bind:count={healthSat} />
+                            </div>
                         </div>
                     </div>
                 </div>
