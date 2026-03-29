@@ -4,10 +4,33 @@
     import Logo from "./assets/logo.svg";
     import type { VesselGPSData } from "./lib/helpers/globe";
     import { store } from "./lib/store.svelte";
-    import type { SimOverview } from "./lib/types";
+    import {
+        type VesselDevice,
+        type DeviceQuery,
+        type SimOverview,
+    } from "./lib/types";
+
+    const getSafeId = (name: string) =>
+        name.replace(/[^a-zA-Z0-9-]/g, "-").toLowerCase();
 
     let vesselsGPS = $state<VesselGPSData[]>([]);
     let intervalId: ReturnType<typeof setInterval>;
+
+    let vesselDevices = $state<VesselDevice[]>([]);
+
+    async function fetchVesselDevices() {
+        try {
+            const response = await fetch(
+                "http://127.0.0.1:8000/dataservice/device",
+            );
+            const { data } = (await response.json()) as DeviceQuery;
+
+            vesselDevices = data;
+            console.log(data);
+        } catch (err) {
+            console.error(err);
+        }
+    }
 
     async function updateGlobe() {
         try {
@@ -15,6 +38,33 @@
             const data = (await response.json()) as VesselGPSData[];
 
             vesselsGPS = data;
+        } catch (err) {
+            console.error(err);
+        }
+    }
+
+    let logs = $state<VesselGPSData[]>([]);
+    let logsInterval: ReturnType<typeof setInterval>;
+
+    async function updateLogs() {
+        if (!store.selectedVesselId) return;
+        if (vesselDevices.length === 0) return;
+
+        const vessel = vesselDevices.find(
+            (v) => getSafeId(v.host_name) === store.selectedVesselId,
+        );
+
+        if (!vessel) return;
+
+        try {
+            const response = await fetch(
+                `http://127.0.0.1:8080/logs?system_ip=${vessel.system_ip}`,
+            );
+            const data = (await response.json()) as VesselGPSData[];
+
+            logs = data;
+
+            console.log(logs);
         } catch (err) {
             console.error(err);
         }
@@ -36,14 +86,18 @@
         }
     }
 
-    onMount(() => {
+    onMount(async () => {
         intervalId = setInterval(updateGlobe, 2000);
         simOverviewInterval = setInterval(updateSimOverview, 2000);
+
+        await fetchVesselDevices();
+        logsInterval = setInterval(updateLogs, 2000);
     });
 
     onDestroy(() => {
         if (intervalId) clearInterval(intervalId);
         if (simOverviewInterval) clearInterval(simOverviewInterval);
+        if (logsInterval) clearInterval(logsInterval);
     });
 </script>
 
@@ -88,7 +142,7 @@
                                         !(
                                             linkName === "Satellite" &&
                                             simOverview[name].active_color ===
-                                                "satellite"
+                                                "biz-internet"
                                         )}
                                 >
                                     Active
