@@ -164,7 +164,7 @@
 
     // ── Lifecycle ─────────────────────────────────────────────────────
     onMount(async () => {
-        intervalId = setInterval(updateGlobe, 100);
+        intervalId = setInterval(updateGlobe, 2000);
         simOverviewInterval = setInterval(updateSimOverview, 2000);
         await fetchVesselDevices();
         logsInterval = setInterval(updateLogs, 2000);

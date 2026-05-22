@@ -4,7 +4,7 @@ from typing import List
 from fastapi.middleware.cors import CORSMiddleware
 
 # Global simulation speed modifier
-SPEED = 100
+SPEED = 10
 
 app = FastAPI()
 
